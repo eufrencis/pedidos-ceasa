@@ -1,7 +1,7 @@
 // Service worker do Pedidos CEASA: guarda os arquivos do app no celular para abrir rápido.
 // Sempre tenta a versão nova primeiro (rede) e só usa a guardada se estiver sem internet.
 // Os DADOS não passam por aqui: vêm sempre do Apps Script.
-const CACHE = "pedidos-ceasa-v1";
+const CACHE = "naturalle-v2";
 const ARQUIVOS = [
   "./",
   "./index.html",
