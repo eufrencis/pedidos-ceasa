@@ -1137,6 +1137,23 @@
         min-height: 40px;
         padding: 8px 14px;
       }
+      #lista-salvos .bg {
+        margin: 14px 0 2px;
+      }
+      #lista-salvos .sv > div:first-child {
+        min-width: 0;
+      }
+      #lista-salvos .sv b {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .hsa {
+        display: flex;
+        gap: 4px;
+        flex: none;
+      }
 </style>
   </head>
   <body>
@@ -1193,8 +1210,6 @@
       };
       // Ações (botões) que um perfil pode perder. Nome da ação -> ids dos botões no HTML.
       const ACOES = {
-        importarBackup: ["bkI"],
-        exportarBackup: ["bkE"],
         zerarEstoque: ["esZero"],
         excluirEstoque: ["esDel"],
         consolidar: ["cons"],
@@ -1352,6 +1367,13 @@
               vers[k] = ver;
               base[k] = itens[k];
             }
+            // o servidor guardou diferente do enviado (ex.: Histórico aparado para as últimas 15 listas)
+            const ajust = Object.entries(r.ajustados || {});
+            for (const [k, v] of ajust) {
+              base[k] = v;
+              if (!sujo.has(k)) dados[k] = v;
+            }
+            if (ajust.length) recarregar();
             const neg = Object.entries(r.negados || {});
             if (neg.length) negar(neg);
             const conf = Object.entries(r.conflitos || {});
@@ -2112,24 +2134,22 @@
       </div>
     </div>
     <dialog id="dlg">
-      <h2 style="margin: 0 0 6px; font-size: 17px">Histórico de listas</h2>
+      <div class="hd" style="margin-bottom: 8px">
+        <h2 style="margin: 0; font-size: 17px">Histórico de listas</h2>
+        <button id="fechar" type="button">Fechar</button>
+      </div>
+      <input
+        id="hsB"
+        type="search"
+        placeholder="Buscar lista ou cliente"
+        aria-label="Buscar lista ou cliente"
+        style="width: 100%"
+      />
       <div id="lista-salvos"></div>
-      <h3 class="sub">Backup (cópia extra)</h3>
-      <p class="mut" style="margin: 0 0 6px">
-        Os dados já ficam salvos na nuvem e aparecem em todos os celulares.
-        O backup é uma cópia extra num arquivo. <b>Importar</b> um backup
-        substitui os dados de <b>todo mundo</b>.
-        <span id="bkInfo"></span>
+      <p class="mut" style="margin: 12px 0 0">
+        O app guarda as últimas 15 listas. As mais antigas ficam na planilha,
+        na aba <b>historico</b>.
       </p>
-      <div class="bar2" style="margin-top: 6px">
-        <button id="bkE" class="pri">Exportar backup</button
-        ><button id="bkI">Importar backup</button>
-      </div>
-      <input type="file" id="bkF" accept=".json,application/json" hidden />
-      <div class="bar2">
-        <button id="baixar">Baixar lista atual (.txt)</button
-        ><button id="fechar">Fechar</button>
-      </div>
       <div class="bar2">
         <button id="sair" class="perigo" type="button">Sair</button>
       </div>
@@ -3181,26 +3201,64 @@
         render();
         toast("Lista nova criada. A anterior está no Histórico.");
       };
+      let histTudo = false; // false = mostra só as 5 mais recentes
       function listaHist() {
-        const a = hist();
-        $("lista-salvos").innerHTML = a.length
-          ? a
-              .map(
-                (s) =>
-                  `<div class="sv"><div><b>${esc(s.nome)}</b><div class="mut">${(s.texto.match(/^\s*\S/gm) || []).length} linhas</div></div><div><button data-a="abrir" data-id="${s.id}">Abrir</button> <button data-a="del" data-id="${s.id}">Apagar</button></div></div>`,
-              )
-              .join("")
-          : '<p class="mut">Nenhuma lista anterior ainda. Ao tocar em Nova lista, a atual fica guardada aqui.</p>';
+        const busca = sem($("hsB").value || "");
+        let a = hist();
+        if (busca) a = a.filter((x) => sem(x.nome + "\n" + x.texto).includes(busca));
+        if (!a.length) {
+          $("lista-salvos").innerHTML = busca
+            ? '<p class="mut">Nenhuma lista encontrada.</p>'
+            : '<p class="mut">Nenhuma lista anterior ainda. Ao tocar em Nova lista, a atual fica guardada aqui.</p>';
+          return;
+        }
+        const ver = busca || histTudo ? a : a.slice(0, 5);
+        const hoje = new Date();
+        hoje.setHours(0, 0, 0, 0);
+        const dia = (t) => {
+          const d = new Date(t);
+          d.setHours(0, 0, 0, 0);
+          const n = Math.round((hoje - d) / 864e5);
+          if (n === 0) return "Hoje";
+          if (n === 1) return "Ontem";
+          return new Date(t).toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit" });
+        };
+        let html = "",
+          grupo = "";
+        for (const x of ver) {
+          const g = dia(x.id);
+          if (g !== grupo) {
+            html += `<div class="bg">${g}</div>`;
+            grupo = g;
+          }
+          let nCli = 0;
+          try {
+            nCli = parse(x.texto).cl.size;
+          } catch (e) {}
+          const linhas = (x.texto.match(/^\s*\S/gm) || []).length;
+          const hora = new Date(x.id).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+          html += `<div class="sv"><div><b>${esc(x.nome)}</b><div class="mut">guardada ${hora} · ${nCli} clientes · ${linhas} linhas</div></div><div class="hsa"><button data-a="abrir" data-id="${x.id}">Abrir</button><button data-a="del" data-id="${x.id}" class="xx" aria-label="Apagar ${esc(x.nome)}" title="Apagar">🗑</button></div></div>`;
+        }
+        if (!busca && !histTudo && a.length > 5)
+          html += `<button class="mais" data-a="mais">Ver mais ${a.length - 5} ${a.length - 5 === 1 ? "lista" : "listas"}</button>`;
+        $("lista-salvos").innerHTML = html;
       }
+      $("hsB").addEventListener("input", listaHist);
       $("salvos").onclick = () => {
+        histTudo = false;
+        $("hsB").value = "";
         listaHist();
-        infoBk();
         $("dlg").showModal();
       };
       $("fechar").onclick = () => $("dlg").close();
       $("lista-salvos").addEventListener("click", (e) => {
         const b = e.target.closest("button[data-a]");
         if (!b) return;
+        if (b.dataset.a === "mais") {
+          histTudo = true;
+          listaHist();
+          return;
+        }
         const id = +b.dataset.id,
           sv = hist().find((x) => x.id === id);
         if (!sv) return;
@@ -3231,24 +3289,6 @@
           listaHist();
         }
       });
-      $("baixar").onclick = () => {
-        const t = lin().join("\n");
-        if (!t.trim()) {
-          toast("Nada para baixar");
-          return;
-        }
-        const u = URL.createObjectURL(
-            new Blob([t], { type: "text/plain;charset=utf-8" }),
-          ),
-          a = document.createElement("a");
-        a.href = u;
-        a.download =
-          "pedidos-" + new Date().toISOString().slice(0, 10) + ".txt";
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(u), 1000);
-      };
       // Gerar PDF: o que comprar, coberto pelo estoque, pendências, estoque atual e pedidos por cliente
       $("pdf").onclick = () => {
         const L = ultima,
@@ -4963,132 +5003,6 @@
         render();
         toast("Conferência concluída" + (dv.length ? " (com diferenças)" : ""));
       });
-
-      // ---------- Backup: exportar / importar tudo ----------
-      K.bk = "pedidos-ceasa-bk"; // data do último backup (não entra no arquivo)
-      const chavesApp = () => {
-        const r = [];
-        try {
-          for (let i = 0; i < armazem.length; i++) {
-            const k = armazem.key(i);
-            if (k && k.startsWith("pedidos-ceasa") && k !== K.bk) r.push(k);
-          }
-        } catch (e) {}
-        return r;
-      };
-      function infoBk() {
-        const t = +lget(K.bk),
-          e = $("bkInfo");
-        if (!t) {
-          e.innerHTML = '<b class="wn">Nenhum backup feito ainda.</b>';
-          return;
-        }
-        const d = Math.floor((Date.now() - t) / 864e5);
-        e.innerHTML =
-          (d >= 7 ? '<b class="wn">' : "<b>") +
-          "Último backup: " +
-          new Date(t).toLocaleDateString("pt-BR") +
-          (d >= 7 ? " (faz " + d + " dias)" : "") +
-          "</b>";
-      }
-      $("bkE").onclick = async () => {
-        render(); // grava o que está nas caixas de texto
-        const dados = {};
-        for (const k of chavesApp()) dados[k] = armazem.getItem(k);
-        const txt = JSON.stringify({
-            app: "pedidos-ceasa",
-            v: 1,
-            t: Date.now(),
-            dados,
-          }),
-          nome =
-            "backup-ceasa-" + new Date().toLocaleDateString("sv-SE") + ".json";
-        const f =
-          typeof File === "function"
-            ? new File([txt], nome, { type: "application/json" })
-            : null;
-        if (
-          f &&
-          navigator.canShare &&
-          matchMedia("(pointer:coarse)").matches &&
-          navigator.canShare({ files: [f] })
-        ) {
-          // celular: abre a folha de compartilhar (WhatsApp, Arquivos…)
-          try {
-            await navigator.share({
-              files: [f],
-              title: "Backup Pedidos CEASA",
-            });
-            lset(K.bk, String(Date.now()));
-            infoBk();
-            toast("Backup pronto");
-            return;
-          } catch (e) {
-            if (e && e.name === "AbortError") return;
-          }
-        }
-        const u = URL.createObjectURL(
-            new Blob([txt], { type: "application/json" }),
-          ),
-          a = document.createElement("a");
-        a.href = u;
-        a.download = nome;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(u), 2000);
-        lset(K.bk, String(Date.now()));
-        infoBk();
-        toast("Backup salvo: " + nome);
-      };
-      $("bkI").onclick = () => $("bkF").click();
-      $("bkF").onchange = (e) => {
-        const f = e.target.files[0];
-        e.target.value = "";
-        if (!f) return;
-        const r = new FileReader();
-        r.onload = () => {
-          let o = null;
-          try {
-            o = JSON.parse(r.result);
-          } catch (x) {}
-          if (
-            !o ||
-            o.app !== "pedidos-ceasa" ||
-            !o.dados ||
-            typeof o.dados !== "object"
-          ) {
-            toast("Esse arquivo não é um backup do Pedidos CEASA");
-            return;
-          }
-          if (
-            !confirm(
-              "Importar o backup de " +
-                new Date(o.t).toLocaleString("pt-BR") +
-                "?\n\nTUDO que está salvo (pedidos, estoque, compras, histórico) será SUBSTITUÍDO pelo conteúdo do arquivo, para TODOS que usam o app.\n\nSe tem dados que não estão no arquivo, cancele e exporte um backup antes.",
-            )
-          )
-            return;
-          try {
-            chavesApp().forEach((k) => armazem.removeItem(k));
-            for (const [k, v] of Object.entries(o.dados))
-              if (
-                k.startsWith("pedidos-ceasa") &&
-                k !== K.bk &&
-                typeof v === "string"
-              )
-                armazem.setItem(k, v);
-            lset(K.bk, String(Date.now()));
-            Nuvem.enviarTudo(); // grava tudo na planilha, por cima do que estiver lá
-            window.__recarregarApp();
-            $("dlg").close();
-            toast("Backup importado");
-          } catch (x) {
-            toast("Não foi possível importar esse arquivo");
-          }
-        };
-        r.readAsText(f);
-      };
 
       $("txt").value = lget(K.a) || "";
       $("novo").value = lget(K.c) || "";
