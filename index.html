@@ -1663,6 +1663,9 @@
         };
       })();
 
+      // nome de quem está logado (usado como comprador padrão na aba Compras)
+      window.quemEsta = () => (Nuvem.usuario && Nuvem.usuario.nome) || "";
+
       // ---------- Permissões: esconde abas e botões que o perfil não usa ----------
       function aplicarPermissoes() {
         const u = Nuvem.usuario;
@@ -2181,32 +2184,13 @@
       //   Depois disso elas passam a ser da aba Medidas (você edita, apaga e adiciona lá);
       //   mexer nesta lista não muda mais nada em quem já abriu o app.
       //   Formato: [nome, quantidade, unidade de dentro]  =  1 caixa tem N [unidade]
-      const CAIXAS_INICIAIS = [
-        ["abóbora menina", 27, "bandeja"],
-        ["abóbora verde", 26, "bandeja"],
-        ["chuchu", 28, "bandeja"],
-        ["beterraba", 27, "bandeja"],
-        ["pimentão verde", 31, "bandeja"],
-        ["cenoura", 35, "bandeja"],
-        ["berinjela", 26, "bandeja"],
-        ["pepino japonês", 34, "bandeja"],
-        ["pepino rubi", 25, "bandeja"],
-        ["maxixe", 39, "bandeja"],
-        ["cebola roxa", 28, "bandeja"],
-        ["quiabo", 45, "bandeja"],
-        ["acelga", 8, "unidade"],
-      ];
+      // (as conversões de caixa ficam na aba Medidas, salvas na planilha)
+      const CAIXAS_INICIAIS = [];
       // UNIDADES_INICIAIS = unidade que o app assume quando o pedido NÃO diz a unidade (aba Medidas > Medida padrão).
       //   Também só na PRIMEIRA vez que o app abre; depois você edita tudo na aba Medidas.
       //   Vale para o nome e para o que vem depois dele (ex.: "abacate" vale para "abacate breda").
-      const UNIDADES_INICIAIS = [
-        ["abacate", "caixa"],
-        ["abóbora cabotiá", "caixa"],
-        ["repolho", "caixa"],
-        ["couve", "bandeja"],
-        ["brócolis", "bandeja"],
-        ["tomate cereja", "bandeja"],
-      ];
+      // (as medidas padrão ficam na aba Medidas, salvas na planilha)
+      const UNIDADES_INICIAIS = [];
       // UN = como cada unidade pode vir escrita no pedido (apelido da unidade -> nome certo).
       //   Para aceitar outra abreviação, ex.: cxa:'caixa'
       const UN = {
@@ -2257,11 +2241,8 @@
       };
       // apelidos que já vêm prontos (depois dá para apagar ou mudar na aba Medidas)
       // Formato:  'apelido sem acento': {a:'apelido',p:'nome certo'}
-      const APE0 = {
-        cereja: { a: "cereja", p: "tomate cereja" },
-        breda: { a: "breda", p: "abacate breda" },
-        "acelga grande": { a: "acelga grande", p: "acelga" },
-      };
+      // (os apelidos ficam na aba Medidas, salvos na planilha)
+      const APE0 = {};
       let PD = {}; // decisões sobre pendências: {"cliente|item": "ok" | "ign"}
       let SPQ = []; // produtos que SEMPRE perguntam a unidade quando o pedido não diz (aba Medidas)
       let CXU = {}; // conversões do usuário (aba Medidas): {produto sem acento: {n, g, q, b}} = 1 [g] tem q [b]; g padrão = caixa
@@ -2824,7 +2805,7 @@
       };
       // apelido novo "acelga grande" -> "acelga": entra uma vez só para quem já tinha apelidos salvos (depois dá para apagar na aba Medidas)
       if (lget("pedidos-ceasa-seed") !== "2") {
-        APE = { "acelga grande": APE0["acelga grande"], ...APE };
+        if (APE0["acelga grande"]) APE = { "acelga grande": APE0["acelga grande"], ...APE };
         lset("pedidos-ceasa-seed", "2");
         salvarMed();
       }
@@ -3834,7 +3815,7 @@
           c = {
             id: Date.now(),
             t: Date.now(),
-            c: ($("cpC").value || "").trim() || "Patrick",
+            c: ($("cpC").value || "").trim() || quemEsta(),
             f: "A informar",
             its: [],
             st: "ag",
@@ -4553,9 +4534,9 @@
           .querySelectorAll("button")
           .forEach((x) => x.setAttribute("aria-current", String(x === b)));
       };
-      $("cpC").value = lget(K.cp + "-c") || "Patrick";
+      $("cpC").value = lget(K.cp + "-c") || quemEsta();
       $("cpC").onchange = () =>
-        lset(K.cp + "-c", $("cpC").value.trim() || "Patrick");
+        lset(K.cp + "-c", $("cpC").value.trim() || quemEsta());
       let CPD = []; // itens da compra que está sendo montada
       $("cpU").innerHTML = Object.keys(AB)
         .map((u) => `<option${u === "caixa" ? " selected" : ""}>${u}</option>`)
@@ -4686,7 +4667,7 @@
       $("cpFech").onclick = () => {
         if ($("cpP").value.trim() && $("cpQ").value.trim()) $("cpA").onclick();
         const f = $("cpF").value.trim().replace(/\s+/g, " "),
-          c = $("cpC").value.trim() || "Patrick",
+          c = $("cpC").value.trim() || quemEsta(),
           marc = CPD.filter((x) => x.sel);
         if (!marc.length) {
           toast("Marque os itens que comprou deste fornecedor");
