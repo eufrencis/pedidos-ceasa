@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
-    <title>Pedidos CEASA</title>
+    <title>Naturalle</title>
     <!-- config.js: link do Apps Script e do Firebase (só existe no GitHub Pages) -->
     <script src="config.js"></script>
     <script>
@@ -16,7 +16,7 @@
     <link rel="apple-touch-icon" href="icon-180.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-title" content="Pedidos" />
+    <meta name="apple-mobile-web-app-title" content="Naturalle" />
     <meta
       name="apple-mobile-web-app-status-bar-style"
       content="black-translucent"
@@ -1320,7 +1320,15 @@
           e.textContent = t + (usuario ? " · " + usuario.nome : "");
           e.classList.toggle("off", !!alerta);
         }
+        // o servidor manda um token novo quando o login está perto de vencer
+        function renovou(r) {
+          if (r && r.token && r.token !== token) {
+            token = r.token;
+            disco.set(KT, token);
+          }
+        }
         function receber(r) {
+          renovou(r);
           usuario = r.usuario || null;
           sujo.clear(); // pendências de outra pessoa que usava este celular não vão junto
           dados = { ...r.dados };
@@ -1362,6 +1370,7 @@
           try {
             const r = await rodar("salvar", token, itens, bases, usarForca);
             if (usarForca) forcar = false;
+            renovou(r);
             if (r.areas && r.areas.length) tocar();
             for (const [k, ver] of Object.entries(r.vers || {})) {
               vers[k] = ver;
@@ -1449,6 +1458,7 @@
             else status("sem conexão", true);
             return;
           }
+          renovou(r);
           if (!r.itens) {
             rev = r.rev;
             if (!sujo.size) status("✓ salvo");
@@ -1493,7 +1503,10 @@
         // ---------- Campainha (Firebase Realtime Database, pela API REST) ----------
         // Quem salva grava {t, id} em /campainha. Os outros recebem o aviso na hora e buscam as mudanças.
         const meuId = Math.random().toString(36).slice(2, 12); // identifica esta aba, para ignorar o próprio toque
-        let campainhaOk = false;
+        let campainhaOk = false,
+          proximaPorCampainha = 0,
+          timerCampainha = null;
+        const INTERVALO_CAMPAINHA = 3000;
         const urlCampainha = () => CFG.firebase.replace(/\/+$/, "") + "/campainha.json";
         function ligarCampainha() {
           if (!CFG.firebase || typeof EventSource === "undefined") return;
@@ -1505,7 +1518,16 @@
               d = JSON.parse(ev.data);
             } catch (e) {}
             const v = (d && d.data) || {};
-            if (v.id !== meuId) agendarBusca(250);
+            if (v.id === meuId) return;
+            // freio: no máximo uma busca a cada INTERVALO_CAMPAINHA, mesmo se tocarem sem parar
+            if (timerCampainha) return; // já tem uma busca marcada: ignora os toques extras
+            const agora = Date.now();
+            const quando = Math.max(250, proximaPorCampainha - agora);
+            proximaPorCampainha = agora + quando + INTERVALO_CAMPAINHA;
+            timerCampainha = setTimeout(() => {
+              timerCampainha = null;
+              agendarBusca(0);
+            }, quando);
           };
           es.addEventListener("put", ouvir);
           es.addEventListener("patch", ouvir);
@@ -4367,7 +4389,7 @@
             });
         mkPdf(
           "Estoque",
-          "Pedidos CEASA · " + dt + " · " + rows.length + " produtos",
+          "Naturalle · " + dt + " · " + rows.length + " produtos",
           [
             { h: "PRODUTO", x: 42 },
             { h: "ESTOQUE", x: 395, r: 1, b: 1 },
@@ -4752,7 +4774,7 @@
         }
         mkPdf(
           "Compras conferidas",
-          "Pedidos CEASA · " +
+          "Naturalle · " +
             fim.length +
             (fim.length > 1 ? " compras" : " compra") +
             " · gerado em " +
@@ -4795,7 +4817,7 @@
         }
         mkPdf(
           "Compras para conferir",
-          "Pedidos CEASA · " +
+          "Naturalle · " +
             pen.length +
             (pen.length > 1 ? " compras" : " compra") +
             " · gerado em " +
