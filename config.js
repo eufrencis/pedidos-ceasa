@@ -8,5 +8,5 @@ window.CONFIG = {
   // Fica no painel do Firebase > Realtime Database, em cima da lista de dados.
   // Exemplo: "https://pedidos-ceasa-default-rtdb.firebaseio.com"
   // Deixe "" para não usar: o app pergunta a cada 5 segundos.
-  firebase: "",
+  firebase: "https://pedidos-ceasa-default-rtdb.firebaseio.com/",
 };
