@@ -1154,6 +1154,111 @@
         gap: 4px;
         flex: none;
       }
+      .cli.ok {
+        opacity: 0.6;
+      }
+      .cliTop {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        align-items: baseline;
+        flex-wrap: wrap;
+      }
+      .entOk {
+        font-size: 12.5px;
+        font-weight: 700;
+        color: var(--ac);
+      }
+      .entInfo {
+        font-size: 13px;
+        margin: 0 0 6px;
+        color: var(--ac);
+        font-weight: 600;
+      }
+      ul.itP {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+      }
+      ul.itP li {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 5px 0;
+        border-top: 1px solid var(--line);
+      }
+      ul.itP small {
+        display: block;
+      }
+      .semP {
+        color: var(--warni);
+        font-weight: 600;
+      }
+      .soAq {
+        color: var(--ac);
+      }
+      .cliTot {
+        display: flex;
+        justify-content: space-between;
+        border-top: 1px solid var(--line);
+        padding-top: 6px;
+        margin-top: 2px;
+        font-size: 15px;
+      }
+      .cliAc {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 8px;
+      }
+      .prCam {
+        display: grid;
+        grid-template-columns: 1fr 110px;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .prL {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 0;
+        border-top: 1px solid var(--line);
+      }
+      .prV {
+        width: 96px;
+        text-align: right;
+      }
+      .prSo {
+        font-size: 12.5px;
+        color: var(--mut);
+        display: flex;
+        gap: 4px;
+        align-items: center;
+        margin-top: 2px;
+      }
+      .selo {
+        font-size: 11.5px;
+        padding: 1px 6px;
+        border-radius: 6px;
+        margin-right: 6px;
+      }
+      .selo.hoje {
+        background: var(--acs);
+        color: var(--ac);
+      }
+      .selo.ant {
+        background: var(--line);
+        color: var(--mut);
+      }
+      .selo.sem {
+        background: var(--warn);
+        color: var(--warni);
+      }
+      .entInfo.mut {
+        color: var(--mut);
+        font-weight: 400;
+      }
 </style>
   </head>
   <body>
@@ -1685,6 +1790,14 @@
         };
       })();
 
+      // o perfil logado pode ver/editar esta área? (as áreas ficam no Codigo.gs; ex.: "precos", "entregas")
+      window.podeFazer = (tipo, area) => {
+        const u = Nuvem.usuario;
+        if (!u) return true;
+        const l = tipo === "editar" ? u.editar : u.ver;
+        return !!l && (l.includes(area) || l.includes("tudo"));
+      };
+
       // nome de quem está logado (usado como comprador padrão na aba Compras)
       window.quemEsta = () => (Nuvem.usuario && Nuvem.usuario.nome) || "";
 
@@ -1714,6 +1827,7 @@
         // comprador padrão na aba Compras = quem está logado (se ninguém escolheu outro neste celular)
         const cpC = document.getElementById("cpC");
         if (cpC && disco.get("pedidos-ceasa-compras-c") === null) cpC.value = u.nome;
+        if (typeof window.render === "function") window.render(); // redesenha com as permissões (ex.: botão de preços)
         // se a aba aberta sumiu, volta para a primeira que ele pode ver
         const app = document.getElementById("app");
         const primeira = Object.keys(ABAS_AREA).find((a) => u.ver.includes(ABAS_AREA[a]));
@@ -1983,7 +2097,13 @@
             </div>
           </div>
           <div class="p-cli card">
-            <h2>Por cliente</h2>
+            <div class="hd">
+              <div>
+                <h2 style="margin: 0">Por cliente</h2>
+                <div id="cliRes" class="mut"></div>
+              </div>
+              <button id="romaneio" type="button">Romaneio (PDF)</button>
+            </div>
             <div id="cli" class="grid"></div>
           </div>
           <div class="p-med card">
@@ -2192,6 +2312,41 @@
         ><button type="button" onclick="document.getElementById('arqDlg').close()">
           Fechar
         </button>
+      </div>
+    </dialog>
+    <dialog id="prDlg">
+      <div class="hd" style="margin-bottom: 8px">
+        <h2 style="margin: 0; font-size: 17px">Preços e entrega</h2>
+        <button id="prFechar" type="button">Fechar</button>
+      </div>
+      <p style="margin: 0 0 10px"><b id="prNome"></b></p>
+      <label class="mut" for="prTipo">Entrega</label>
+      <select id="prTipo" style="width: 100%">
+        <option value="">Não definida</option>
+        <option value="banca">Retira na banca</option>
+        <option value="caminhao">Levar ao caminhão</option>
+      </select>
+      <div id="prCam" class="prCam">
+        <input id="prLocal" placeholder="Local (ex.: Portão 3, vaga 12)" aria-label="Local" />
+        <input id="prHora" type="time" aria-label="Horário (opcional)" />
+      </div>
+      <input
+        id="prObs"
+        placeholder="Observação (ex.: caminhão branco, placa ABC-1D23)"
+        aria-label="Observação"
+        style="width: 100%; margin-top: 8px"
+      />
+      <div class="hd" style="margin: 14px 0 4px">
+        <h3 style="margin: 0; font-size: 15px">Preços de hoje</h3>
+        <button id="prAnt" type="button">Usar preços anteriores</button>
+      </div>
+      <p class="mut" style="margin: 0 0 6px">
+        Preço por unidade. Marque "só neste pedido" para não guardar como preço
+        do cliente.
+      </p>
+      <div id="prItens"></div>
+      <div class="bar2">
+        <button id="prSalvar" class="pri" type="button">Salvar</button>
       </div>
     </dialog>
     <div id="toast"></div>
@@ -2848,6 +3003,417 @@
         lset(K.co, JSON.stringify(CONS));
       };
 
+
+      // =====================================================================
+      // Preços por cliente, entrega e PDFs (romaneio e pedido do cliente)
+      // =====================================================================
+      // Dados (todos da lista atual, menos a memória de preços):
+      //   K.lid   número que identifica a lista atual (muda em Nova lista, Consolidar e Zerar)
+      //   K.pdia  {lista: K.lid, c: {cliente: {p: {"produto|unidade": preço}, so: {...}, e: {tipo, local, hora, obs}}}}
+      //           só vale se "lista" for a lista atual: assim, lista nova começa sem preços mesmo que
+      //           quem criou a lista não tenha permissão de mexer em preços
+      //           p = preço do dia; so = "só neste pedido" (não vira preço do cliente para os próximos dias)
+      //           e.tipo = "banca" (retira na banca) ou "caminhao" (levar ao caminhão)
+      //   K.pmem  {cliente: {"produto|unidade": {v: preço, d: "AAAA-MM-DD"}}}  último preço de cada cliente (sugestão)
+      //   K.ent   {cliente: {por: nome, em: timestamp}}  quem marcou entregue e quando
+      // Quem mexe: preços e entrega só o dono (área "precos" no Codigo.gs); "Entregue" qualquer um (área "entregas").
+      K.lid = "pedidos-ceasa-lista-id";
+      K.pdia = "pedidos-ceasa-precos-dia";
+      K.pmem = "pedidos-ceasa-precos-memoria";
+      K.ent = "pedidos-ceasa-entregas";
+
+      const cliK = (c) => sem(c.nome).trim(); // mesma chave que o parse usa para juntar o cliente
+      const puK = (x) => sem(x.produto) + "|" + x.un;
+      const hojeISO = () => new Date().toLocaleDateString("sv-SE");
+      // preços do dia da lista atual: {cliente: {...}}
+      function pdiaLer() {
+        const x = lj(K.pdia, {});
+        return x && x.c && (x.lista || "") === (lget(K.lid) || "") ? x.c : {};
+      }
+      function pdiaGravar(c) {
+        lset(K.pdia, JSON.stringify({ lista: lget(K.lid) || "", c }));
+      }
+      const pode = (tipo, area) => (typeof window.podeFazer === "function" ? window.podeFazer(tipo, area) : true);
+      const brl = (v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+      const UN_NOME = { unidade: "unidade", caixa: "caixa", bandeja: "bandeja", saco: "saco", molho: "molho", kg: "kg" };
+
+      function lerPreco(s) {
+        const t = String(s || "").replace(/[^\d,.-]/g, "");
+        if (!t) return null;
+        // "1.234,56" -> 1234.56 ; "85,5" -> 85.5 ; "85.5" -> 85.5
+        const n = t.includes(",") ? +t.replace(/\./g, "").replace(",", ".") : +t;
+        return isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null;
+      }
+
+      // itens do cliente somados por produto + unidade (igual à tela "Por cliente")
+      function itensCli(c) {
+        const soma = new Map();
+        for (const it of c.itens) {
+          const k = puK(it);
+          const x = soma.get(k) || { produto: it.produto, un: it.un, qtd: 0, obs: new Set(), av: false };
+          x.qtd += it.qtd;
+          if (it.obs) x.obs.add(it.obs);
+          if (it.av) x.av = true;
+          soma.set(k, x);
+        }
+        return [...soma.values()];
+      }
+
+      // conta do cliente: cada linha com preço (ou null) e o total
+      function contaCli(c) {
+        const d = pdiaLer()[cliK(c)] || {};
+        const precos = d.p || {},
+          so = d.so || {};
+        let total = 0,
+          faltam = 0;
+        const linhas = itensCli(c).map((x) => {
+          const k = puK(x),
+            p = Object.hasOwn(precos, k) ? precos[k] : null;
+          const sub = p === null ? null : Math.round(x.qtd * p * 100) / 100;
+          if (sub === null) faltam++;
+          else total += sub;
+          return { ...x, k, p, sub, so: !!so[k] };
+        });
+        return { linhas, total: Math.round(total * 100) / 100, faltam, e: d.e || null };
+      }
+
+      function txtEntrega(e) {
+        if (!e || !e.tipo) return "";
+        if (e.tipo === "banca") return "Retira na banca" + (e.obs ? " · " + e.obs : "");
+        return ["Levar ao caminhão", e.hora, e.local, e.obs].filter(Boolean).join(" · ");
+      }
+
+      // ordem das entregas: caminhão com horário (por hora), caminhão sem horário, retira na banca, sem definição
+      function ordemCli(cl) {
+        const pdia = pdiaLer();
+        const peso = (c) => {
+          const e = (pdia[cliK(c)] || {}).e || {};
+          if (e.tipo === "caminhao" && e.hora) return "0" + e.hora;
+          if (e.tipo === "caminhao") return "1";
+          if (e.tipo === "banca") return "2";
+          return "3";
+        };
+        return [...cl.values()].sort((a, b) => {
+          const pa = peso(a),
+            pb = peso(b);
+          return pa < pb ? -1 : pa > pb ? 1 : 0;
+        });
+      }
+
+      function renderCli(cl) {
+        if (!cl.size) {
+          $("cli").innerHTML = '<p class="vazio">Nenhum cliente ainda.</p>';
+          $("cliRes").textContent = "";
+          return;
+        }
+        const ent = lj(K.ent, {}),
+          editaPreco = pode("editar", "precos"),
+          marca = pode("editar", "entregas");
+        let nEnt = 0,
+          totalGeral = 0,
+          faltamGeral = 0;
+        $("cli").innerHTML = ordemCli(cl)
+          .map((c) => {
+            const k = cliK(c),
+              conta = contaCli(c),
+              en = ent[k];
+            if (en) nEnt++;
+            totalGeral += conta.total;
+            faltamGeral += conta.faltam;
+            const hora = en ? new Date(en.em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
+            return (
+              `<div class="cli${en ? " ok" : ""}" data-c="${esc(k)}">` +
+              `<div class="cliTop"><h3>${esc(c.nome)}</h3>` +
+              (en
+                ? `<span class="entOk">Entregue${en.por ? " por " + esc(en.por) : ""} às ${hora}</span>`
+                : "") +
+              `</div>` +
+              (conta.e && conta.e.tipo
+                ? `<div class="entInfo">${esc(txtEntrega(conta.e))}</div>`
+                : editaPreco
+                  ? `<div class="entInfo mut">Entrega não definida</div>`
+                  : "") +
+              `<ul class="itP">` +
+              conta.linhas
+                .map(
+                  (x) =>
+                    `<li><span>${esc(fmt(x.qtd) + " " + AB[x.un] + " " + x.produto)}${x.av ? " ⚠" : ""}` +
+                    (x.obs.size ? ` <span class="mut">(${esc([...x.obs].join(", "))})</span>` : "") +
+                    (x.p !== null
+                      ? `<small class="mut">${brl(x.p)} / ${AB[x.un]}${x.so ? ' · <b class="soAq">só neste pedido</b>' : ""}</small>`
+                      : `<small class="semP">sem preço</small>`) +
+                    `</span><b>${x.sub !== null ? brl(x.sub) : "—"}</b></li>`,
+                )
+                .join("") +
+              `</ul>` +
+              c.obs.map((o) => `<div class="mut">${esc(o)}</div>`).join("") +
+              `<div class="cliTot"><span>Total a cobrar${conta.faltam ? ` <small class="semP">(falta ${conta.faltam} preço${conta.faltam > 1 ? "s" : ""})</small>` : ""}</span><b>${brl(conta.total)}</b></div>` +
+              `<div class="cliAc">` +
+              (marca
+                ? en
+                  ? `<button data-a="desent">Desfazer entregue</button>`
+                  : `<button data-a="ent" class="pri">Entregue</button>`
+                : "") +
+              `<button data-a="pdfc">PDF do cliente</button>` +
+              (editaPreco ? `<button data-a="prec">Preços e entrega</button>` : "") +
+              `</div></div>`
+            );
+          })
+          .join("");
+        $("cliRes").textContent =
+          `Entregues ${nEnt} de ${cl.size} · Total ${brl(Math.round(totalGeral * 100) / 100)}` +
+          (faltamGeral ? ` · ${faltamGeral} sem preço` : "");
+      }
+
+      // ---------- ações nos cartões ----------
+      $("cli").addEventListener("click", (e) => {
+        const b = e.target.closest("button[data-a]");
+        if (!b) return;
+        const k = b.closest(".cli").dataset.c,
+          c = ultimaCl && ultimaCl.get(k);
+        if (!c) return;
+        const a = b.dataset.a;
+        if (a === "ent" || a === "desent") {
+          const ent = lj(K.ent, {});
+          if (a === "ent") ent[k] = { por: window.quemEsta ? quemEsta() : "", em: Date.now() };
+          else {
+            if (!confirm(`Desfazer "entregue" de ${c.nome}?`)) return;
+            delete ent[k];
+          }
+          lset(K.ent, JSON.stringify(ent));
+          render();
+          if (a === "ent") toast(`${c.nome}: entregue`);
+        } else if (a === "pdfc") pdfCliente(c);
+        else if (a === "prec") abrirPrecos(c);
+      });
+      $("romaneio").onclick = () => pdfRomaneio();
+
+      // ---------- tela do dono: preços e entrega do cliente ----------
+      let prCli = null;
+      function abrirPrecos(c) {
+        prCli = c;
+        const k = cliK(c),
+          d = pdiaLer()[k] || {},
+          mem = lj(K.pmem, {})[k] || {},
+          e = d.e || {},
+          hoje = hojeISO();
+        $("prNome").textContent = c.nome;
+        $("prTipo").value = e.tipo || "";
+        $("prLocal").value = e.local || "";
+        $("prHora").value = e.hora || "";
+        $("prObs").value = e.obs || "";
+        mostrarCamposEntrega();
+        $("prItens").innerHTML = itensCli(c)
+          .map((x) => {
+            const pk = puK(x),
+              p = d.p && Object.hasOwn(d.p, pk) ? d.p[pk] : null,
+              m = mem[pk],
+              so = d.so && d.so[pk];
+            const selo =
+              p !== null
+                ? '<span class="selo hoje">definido</span>'
+                : m
+                  ? `<span class="selo ant">anterior ${m.d === hoje ? "hoje" : m.d.slice(8, 10) + "/" + m.d.slice(5, 7)}</span>`
+                  : '<span class="selo sem">sem preço</span>';
+            return (
+              `<div class="prL" data-k="${esc(pk)}">` +
+              `<div class="prN"><b>${esc(x.produto)}</b> <span class="mut">· ${UN_NOME[x.un] || x.un} · ${fmt(x.qtd)} ${AB[x.un]}</span><br>${selo}` +
+              `<label class="prSo"><input type="checkbox"${so ? " checked" : ""}> só neste pedido</label></div>` +
+              `<input class="prV" inputmode="decimal" placeholder="${m ? esc(String(m.v).replace(".", ",")) : "R$"}"` +
+              ` value="${p !== null ? esc(p.toFixed(2).replace(".", ",")) : ""}" aria-label="Preço de ${esc(x.produto)} por ${UN_NOME[x.un] || x.un}">` +
+              `</div>`
+            );
+          })
+          .join("");
+        $("prDlg").showModal();
+      }
+      function mostrarCamposEntrega() {
+        $("prCam").style.display = $("prTipo").value === "caminhao" ? "" : "none";
+      }
+      $("prTipo").onchange = mostrarCamposEntrega;
+      // "Usar preços anteriores": preenche os vazios com o último preço deste cliente
+      $("prAnt").onclick = () => {
+        let n = 0;
+        $("prItens")
+          .querySelectorAll(".prL")
+          .forEach((l) => {
+            const v = l.querySelector(".prV");
+            if (!v.value && v.placeholder && v.placeholder !== "R$") {
+              v.value = v.placeholder;
+              n++;
+            }
+          });
+        toast(n ? `${n} preço${n > 1 ? "s" : ""} preenchido${n > 1 ? "s" : ""}: confira e salve` : "Nenhum preço anterior para usar");
+      };
+      $("prFechar").onclick = () => $("prDlg").close();
+      $("prSalvar").onclick = () => {
+        const c = prCli;
+        if (!c) return;
+        const k = cliK(c),
+          pdia = pdiaLer(),
+          pmem = lj(K.pmem, {}),
+          hoje = hojeISO(),
+          d = { p: {}, so: {}, e: null };
+        let erro = "";
+        $("prItens")
+          .querySelectorAll(".prL")
+          .forEach((l) => {
+            const pk = l.dataset.k,
+              txtV = l.querySelector(".prV").value.trim(),
+              so = l.querySelector(".prSo input").checked;
+            if (!txtV) return;
+            const v = lerPreco(txtV);
+            if (v === null) {
+              erro = erro || `Preço inválido: "${txtV}"`;
+              return;
+            }
+            d.p[pk] = v;
+            if (so) d.so[pk] = true;
+            else {
+              pmem[k] = pmem[k] || {};
+              pmem[k][pk] = { v, d: hoje };
+            }
+          });
+        if (erro) {
+          toast(erro);
+          return;
+        }
+        const tipo = $("prTipo").value;
+        if (tipo)
+          d.e = {
+            tipo,
+            local: tipo === "caminhao" ? $("prLocal").value.trim() : "",
+            hora: tipo === "caminhao" ? $("prHora").value : "",
+            obs: $("prObs").value.trim(),
+          };
+        pdia[k] = d;
+        pdiaGravar(pdia);
+        lset(K.pmem, JSON.stringify(pmem));
+        $("prDlg").close();
+        render();
+        toast(`Preços de ${c.nome} salvos`);
+      };
+
+      // lista nova (Nova lista, Consolidar, Zerar): preços do dia e entregas começam do zero
+      function limparDia() {
+        lset(K.lid, String(Date.now())); // lista nova: os preços da anterior deixam de valer
+        lset(K.ent, "{}");
+        if (pode("editar", "precos")) lset(K.pdia, "{}"); // só limpeza; sem permissão, já não valem
+      }
+
+      // ---------- PDFs ----------
+      // PDF do cliente (mandar no WhatsApp): só sai com todos os preços preenchidos.
+      function pdfCliente(c) {
+        const conta = contaCli(c);
+        if (conta.faltam) {
+          const quais = conta.linhas.filter((x) => x.p === null).map((x) => x.produto + " (" + AB[x.un] + ")");
+          alert(
+            `Não dá para gerar o PDF de ${c.nome}: falta preço em ${quais.length} item${quais.length > 1 ? "s" : ""}:\n\n` +
+              quais.join("\n") +
+              "\n\nO dono precisa lançar em \"Preços e entrega\".",
+          );
+          return;
+        }
+        const M = 42;
+        const cols = [
+          { h: "Qtd", x: M + 52, r: 1 },
+          { h: "Produto", x: M + 64 },
+          { h: "Preço", x: 440, r: 1 },
+          { h: "Subtotal", x: 553, r: 1, b: 1 },
+        ];
+        const rows = conta.linhas.map((x) => ({
+          c: [fmt(x.qtd) + " " + AB[x.un], x.produto, brl(x.p) + " / " + AB[x.un], brl(x.sub)],
+        }));
+        rows.push({ h: "Total", r: brl(conta.total) });
+        mkPdf(
+          "Naturalle",
+          `Pedido de ${c.nome} · ${new Date().toLocaleDateString("pt-BR")}`,
+          cols,
+          rows,
+          "pedido-" + sem(c.nome).trim().replace(/[^a-z0-9]+/g, "-"),
+          { rodape: "Documento sem valor fiscal" },
+        );
+      }
+
+      // Romaneio (funcionário): resumo + uma página por cliente, com local, horário, observação e preços.
+      function pdfRomaneio() {
+        const cl = ultimaCl;
+        if (!cl || !cl.size) {
+          toast("Nenhum cliente na lista");
+          return;
+        }
+        const M = 42,
+          ent = lj(K.ent, {});
+        const cols = [
+          { h: "Sep.", x: M, caixa: 1 },
+          { h: "Qtd", x: M + 76, r: 1 },
+          { h: "Produto", x: M + 86 },
+          { h: "Preço", x: 450, r: 1 },
+          { h: "Subtotal", x: 553, r: 1, b: 1 },
+        ];
+        const lista = ordemCli(cl),
+          contas = lista.map((c) => ({ c, conta: contaCli(c) }));
+        const rows = [{ h: "Resumo da rodada", s: "Cliente, como entregar e total a cobrar. Detalhes nas próximas páginas." }];
+        // página 1: resumo
+        let geral = 0,
+          faltam = 0;
+        for (const { c, conta } of contas) {
+          geral += conta.total;
+          faltam += conta.faltam;
+          const como = conta.e && conta.e.tipo
+            ? conta.e.tipo === "banca" ? "banca" : "caminhão" + (conta.e.hora ? " " + conta.e.hora : "")
+            : "";
+          rows.push({
+            c: [
+              "",
+              "",
+              [c.nome, como, ent[cliK(c)] ? "entregue" : ""].filter(Boolean).join(" · "),
+              conta.faltam ? conta.faltam + " sem preço" : "",
+              conta.faltam && !conta.total ? "a definir" : brl(conta.total),
+            ],
+            g: !!ent[cliK(c)],
+            k: conta.faltam ? 2 : 0,
+          });
+        }
+        rows.push({
+          h: "Total da rodada",
+          s: faltam ? `${faltam} item(ns) ainda sem preço (aparecem como "a definir")` : "",
+          r: brl(Math.round(geral * 100) / 100),
+          rk: faltam ? 2 : 1,
+        });
+        // uma página por cliente
+        for (const { c, conta } of contas) {
+          rows.push({ quebra: 1 });
+          rows.push({
+            h: c.nome,
+            s: txtEntrega(conta.e) || "Entrega não definida",
+            r: "Total " + brl(conta.total) + (conta.faltam ? " (parcial)" : ""),
+            rk: conta.faltam ? 2 : 1,
+          });
+          for (const x of conta.linhas)
+            rows.push({
+              c: [
+                "",
+                fmt(x.qtd) + " " + AB[x.un],
+                x.produto + (x.so ? " (preço só neste pedido)" : ""),
+                x.p === null ? "a definir" : brl(x.p) + " / " + AB[x.un],
+                x.sub === null ? "-" : brl(x.sub),
+              ],
+              cx: 1,
+              k: x.p === null ? 2 : 0,
+            });
+          for (const o of c.obs) rows.push({ c: ["", "", "Obs.: " + o, "", ""], g: 1 });
+        }
+        mkPdf(
+          "Romaneio de entrega",
+          `${nomeLista} · ${lista.length} clientes · ${new Date().toLocaleDateString("pt-BR")}`,
+          cols,
+          rows,
+          "romaneio",
+          { rodape: "Documento sem valor fiscal · gerado por " + ((window.quemEsta && quemEsta()) || "") },
+        );
+      }
+
       function toast(m) {
         const t = $("toast");
         t.textContent = m;
@@ -3057,34 +3623,7 @@
                 cob.map(brow).join("")
               : "")
           : '<p class="vazio">Salve o primeiro pedido para montar a lista de compra.</p>';
-        $("cli").innerHTML = cl.size
-          ? [...cl.values()]
-              .map((c) => {
-                const soma = new Map();
-                for (const it of c.itens) {
-                  const k = sem(it.produto) + "|" + it.un + "|" + !!it.av;
-                  const x = soma.get(k) || { ...it, qtd: 0, obs: new Set() };
-                  x.qtd += it.qtd;
-                  if (it.obs) x.obs.add(it.obs);
-                  soma.set(k, x);
-                }
-                return (
-                  `<div class="cli"><h3>${esc(c.nome)}</h3><ul>` +
-                  [...soma.values()]
-                    .map(
-                      (x) =>
-                        `<li>${esc(txt({ ...x, obs: "" }))}${x.av ? " ⚠" : ""}${x.obs.size ? ` <span class="mut">(${esc([...x.obs].join(", "))})</span>` : ""}</li>`,
-                    )
-                    .join("") +
-                  "</ul>" +
-                  c.obs
-                    .map((o) => `<div class="mut">${esc(o)}</div>`)
-                    .join("") +
-                  "</div>"
-                );
-              })
-              .join("")
-          : '<p class="vazio">Nenhum cliente ainda.</p>';
+        renderCli(cl);
         renderMed();
         renderEst();
         renderResumo();
@@ -3182,7 +3721,7 @@
         const t = $("txt").value;
         if (!t.trim()) return;
         const h = hist();
-        h.unshift({ id: Date.now(), nome: nomeLista, texto: t });
+        h.unshift({ id: Date.now(), nome: nomeLista, texto: t, lid: lget(K.lid) || "", pdia: lget(K.pdia) || "{}", ent: lget(K.ent) || "{}" });
         lset(K.h, JSON.stringify(h));
       }
       $("limpar").onclick = () => {
@@ -3199,6 +3738,7 @@
         adicionar($("novo").value);
         arquivar();
         $("txt").value = "";
+        limparDia();
         $("novo").value = "";
         nomeLista = novoNome();
         render();
@@ -3281,6 +3821,9 @@
             arquivar();
           }
           $("txt").value = sv.texto;
+          lset(K.lid, sv.lid || "");
+          if (pode("editar", "precos")) lset(K.pdia, sv.pdia || "{}");
+          lset(K.ent, sv.ent || "{}");
           nomeLista = sv.nome;
           render();
           $("dlg").close();
@@ -3985,6 +4528,7 @@
         });
         lset(K.cs, tx);
         $("txt").value = "";
+        limparDia();
         $("novo").value = "";
         nomeLista = novoNome();
         salvarEst();
@@ -4097,6 +4641,7 @@
         adicionar($("novo").value);
         arquivar();
         $("txt").value = "";
+        limparDia();
         $("novo").value = "";
         nomeLista = novoNome();
         render();
@@ -4228,7 +4773,8 @@
           (w, c) => w + (c === "," || c === "." || c === " " ? 0.278 : 0.556),
           0,
         ) * z;
-      function mkPdf(title, sub, cols, rows, fname) {
+      function mkPdf(title, sub, cols, rows, fname, opts) {
+        opts = opts || {};
         const W = 595.28,
           H = 841.89,
           M = 42,
@@ -4242,6 +4788,15 @@
         let cur = [],
           used = 0;
         for (const r of rows) {
+          if (r.quebra) {
+            // {quebra: 1} = começa página nova (romaneio: um cliente por página)
+            if (cur.length) {
+              pages.push(cur);
+              cur = [];
+              used = 0;
+            }
+            continue;
+          }
           const need = hh(r) + (r.h !== undefined ? RH : 0); // um título de compra nunca fica sozinho no fim da página
           if (cur.length && used + need > ysOf(pages.length) - bot) {
             pages.push(cur);
@@ -4288,6 +4843,10 @@
               s += `0.955 g ${f2(M - 6)} ${f2(y0)} ${f2(W - 2 * M + 12)} ${RH} re f\n`;
             cols.forEach((c, j) => {
               const t = String(x.c[j] == null ? "" : x.c[j]);
+              if (c.caixa && x.cx) {
+                s += `0.45 G 0.8 w ${f2(c.x + 2)} ${f2(y0 + 4)} 10 10 re S\n`; // quadradinho para marcar à mão
+                return;
+              }
               if (!t) return;
               const last = j === cols.length - 1 && x.k;
               s += T(
@@ -4317,6 +4876,7 @@
             "F1",
             "0.5 g",
           );
+          if (opts.rodape) s += T(M, 28, 8, opts.rodape, "F1", "0.5 g");
           return s;
         });
         const o = [];
