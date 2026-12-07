@@ -767,7 +767,7 @@
         .cols {
           display: block;
         }
-        #app:not([data-t="cmp"]) .p-cmp {
+        #app:not([data-t="cmp"]):not([data-t="buy"]) .p-cmp {
           display: none;
         }
         textarea,
@@ -784,7 +784,7 @@
         #app:not([data-t="buy"]) .p-buy {
           display: none;
         }
-        #app:not([data-t="cli"]) .p-cli {
+        #app:not([data-t="cli"]):not([data-t="pre"]) .p-cli {
           display: none;
         }
         #app:not([data-t="med"]) .p-med {
@@ -923,7 +923,7 @@
         #app:not([data-d="buy"]) .p-buy {
           display: none;
         }
-        #app:not([data-d="cli"]) .p-cli {
+        #app:not([data-d="cli"]):not([data-d="pre"]) .p-cli {
           display: none;
         }
         #app:not([data-d="med"]) .p-med {
@@ -935,7 +935,7 @@
         #app:not([data-d="con"]) .p-con {
           display: none;
         }
-        #app:not([data-d="cmp"]) .p-cmp {
+        #app:not([data-d="cmp"]):not([data-d="buy"]) .p-cmp {
           display: none;
         }
       }
@@ -1292,18 +1292,108 @@
           grid-column: 3;
         }
         .cliAc {
-          flex-wrap: nowrap;
+          flex-wrap: wrap;
         }
         .cliAc button {
           white-space: nowrap;
-          min-height: 34px;
-          padding: 6px 12px;
-          font-size: 13.5px;
+          min-height: 32px;
+          padding: 5px 9px;
+          font-size: 13px;
         }
-        .cliAc button[data-a="ent"],
-        .cliAc button[data-a="desent"] {
-          margin-right: auto;
-        }
+      }
+      .prAntTxt {
+        font-size: 12px;
+      }
+      #cadAbrir,
+      #romaneio,
+      #cliFechar {
+        white-space: nowrap;
+      }
+      .entOk.canc {
+        color: var(--warni);
+      }
+      #confCli:empty,
+      #pendCli:empty {
+        display: none;
+      }
+      #confCli {
+        margin-top: 10px;
+      }
+      .cfRes {
+        margin: 0 0 6px;
+        font-weight: 700;
+        font-size: 14px;
+      }
+      .cf {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 10px 12px;
+        margin-bottom: 8px;
+        background: var(--card);
+      }
+      .cf.ok {
+        border-color: var(--ac);
+      }
+      .cfTop {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        align-items: center;
+      }
+      .cfQ {
+        margin: 4px 0 2px;
+        font-size: 15px;
+      }
+      .cfIt {
+        font-size: 13px;
+        margin: 4px 0 8px;
+      }
+      .cfNome {
+        width: 100%;
+        margin: 6px 0 0;
+      }
+      .cfAc {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .cfAc select {
+        min-width: 0;
+      }
+      .cf.ok button[data-a="trocar"] {
+        min-height: 32px;
+        padding: 4px 10px;
+        font-size: 13px;
+      }
+      #salvar.espera {
+        opacity: 0.6;
+      }
+      .pendBox {
+        border: 1px solid var(--warni);
+        background: var(--warn);
+        border-radius: 12px;
+        padding: 10px 12px;
+        margin-bottom: 12px;
+      }
+      #cpSeg {
+        display: none; /* Registrar fica na etapa 3, Conferência na etapa 4 */
+      }
+      .p-buy + .p-cmp {
+        margin-top: 12px;
+      }
+      .rsep {
+        width: 1px;
+        align-self: stretch;
+        background: var(--line);
+        margin: 0 4px;
+      }
+      .ssep {
+        display: block;
+        font-size: 12px;
+        color: var(--mut);
+        margin: 10px 0 2px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
       }
 </style>
   </head>
@@ -1349,9 +1439,11 @@
         "pedidos-ceasa-bk",
       ]);
       const CHAVE_PEDIDOS = "pedidos-ceasa"; // texto da lista: pode ser juntado se duas pessoas colarem ao mesmo tempo
+      const CHAVE_CLIENTES = "pedidos-ceasa-clientes"; // cadastro: cadastros feitos ao mesmo tempo em dois celulares são juntados
       // Abas do app e a "área" de dados de cada uma (as áreas e perfis ficam no Codigo.gs)
       const ABAS_AREA = {
         in: "pedidos",
+        pre: "precos",
         buy: "pedidos",
         cli: "pedidos",
         med: "medidas",
@@ -1385,6 +1477,9 @@
         compras: "as compras",
         consolidados: "os consolidados",
         medidas: "as medidas",
+        precos: "os preços",
+        entregas: "as entregas",
+        clientes: "o cadastro de clientes",
         outros: "outros dados",
       };
 
@@ -1496,12 +1591,28 @@
         // junta dois textos de pedidos quando os dois só ACRESCENTARAM linhas ao mesmo texto base
         function juntar(k, local, remoto) {
           const b = base[k];
+          if (k === CHAVE_CLIENTES) return juntarCadastro(b, local, remoto);
           if (k !== CHAVE_PEDIDOS || typeof b !== "string") return null;
           if (typeof local !== "string" || typeof remoto !== "string") return null;
           if (!local.startsWith(b) || !remoto.startsWith(b)) return null;
           const meu = local.slice(b.length).replace(/^\n+/, "");
           if (!meu) return remoto;
           return remoto + (remoto && !remoto.endsWith("\n") ? "\n" : "") + meu;
+        }
+        // cadastro de clientes: fica o do servidor + o que este celular incluiu/mudou/excluiu desde a base
+        function juntarCadastro(b, local, remoto) {
+          try {
+            const B = JSON.parse(b || "{}"),
+              L = JSON.parse(local || "{}"),
+              R = JSON.parse(remoto || "{}"),
+              igual = (x, y) => JSON.stringify(x) === JSON.stringify(y),
+              out = { ...R };
+            for (const id in L) if (!(id in B) || !igual(L[id], B[id])) out[id] = L[id];
+            for (const id in B) if (!(id in L) && igual(R[id], B[id])) delete out[id];
+            return JSON.stringify(out);
+          } catch (e) {
+            return null;
+          }
         }
         async function enviar() {
           clearTimeout(timer);
@@ -1578,7 +1689,7 @@
             avisar(
               "Outra pessoa mexeu nisso ao mesmo tempo. A tela foi atualizada: confira e refaça sua última ação.",
             );
-          else if (juntou) avisar("Pedidos de outra pessoa foram juntados à lista");
+          else if (juntou) avisar("Alterações de outra pessoa foram juntadas");
           if (sujo.size) marcar([...sujo][0]);
         }
         // o servidor recusou (perfil sem permissão): volta ao que está salvo
@@ -2015,7 +2126,7 @@
       </div>
       <div class="acts">
         <button id="salvos">Histórico</button
-        ><button id="limpar">Nova lista</button>
+        ><button id="limpar">Descartar lista</button>
       </div>
     </header>
     <main id="app" data-t="in" data-d="buy">
@@ -2023,7 +2134,10 @@
       <div class="cols">
         <section class="p-in">
           <div class="card">
-            <h2>Novo pedido</h2>
+            <div class="hd">
+              <h2 style="margin: 0">1 · Novo pedido</h2>
+              <button id="cadAbrir" type="button">Cadastro de clientes</button>
+            </div>
             <textarea
               id="novo"
               spellcheck="false"
@@ -2031,12 +2145,13 @@
             ></textarea>
             <div class="row">
               <button id="salvar" class="pri">Salvar pedido</button
-              ><button id="colar">Colar e salvar</button>
+              ><button id="colar">Colar pedido</button>
             </div>
+            <div id="confCli" aria-live="polite"></div>
             <p class="hint">
-              Ao salvar, o pedido entra na lista atual e esta caixa fica limpa
-              para o próximo. Tudo continua na mesma lista até você tocar em
-              Nova lista.
+              Ao colar, confirme cada cliente. Depois, ao salvar, o pedido entra
+              na lista atual e esta caixa fica limpa para o próximo. Tudo
+              continua na mesma lista até Consolidar (etapa 5) ou Descartar lista.
             </p>
           </div>
           <details class="card" open>
@@ -2050,12 +2165,14 @@
         </section>
         <section>
           <div class="rtabs">
-            <button data-t="buy" aria-current="true">
-              Totais<i id="bP2"></i></button
-            ><button data-t="cmp">Compras<i id="bC2"></i></button
-            ><button data-t="cli">Clientes</button
-            ><button data-t="med">Medidas</button
+            <button data-t="pre">2 Preços</button
+            ><button data-t="buy" aria-current="true">
+              3 Comprar<i id="bP2"></i></button
+            ><button data-t="cmp">4 Conferir<i id="bC2"></i></button
+            ><button data-t="cli">5 Entregar</button
+            ><span class="rsep" aria-hidden="true"></span
             ><button data-t="est">Estoque</button
+            ><button data-t="med">Medidas</button
             ><button data-t="con">Consolidados</button>
           </div>
           <div class="p-buy">
@@ -2064,20 +2181,19 @@
               <div class="hd">
                 <h2>Total dos pedidos</h2>
                 <div class="acts2">
-                  <button id="iniC">Iniciar compra</button
+                  <button id="iniC" class="pri">Iniciar compra</button
                   ><button id="pdf">Gerar PDF</button
-                  ><button id="zerar">Zerar lista</button
-                  ><button id="cons" class="pri">Consolidar</button>
+                  ><button id="zerar" hidden>Zerar lista</button
+                  ><button id="cons" hidden>Consolidar</button>
                 </div>
               </div>
               <p class="hint" style="margin: 0 0 6px">
                 Soma dos pedidos dos clientes. “Falta comprar” é o pedido menos
-                o estoque. A compra de verdade (de quem, quanto, conferência) é
-                registrada na aba <b>Compras</b>. <b>Comprei</b> e
-                <b>Iniciar compra</b> levam o item para lá, e o estoque só
-                entra na <b>Conferência</b>. Ao fechar
-                os pedidos, <b>Consolidar</b> desconta do estoque e guarda a
-                lista na aba <b>Consolidados</b>.
+                o estoque. Toque em <b>Iniciar compra</b>: os itens vão para
+                <b>Registrar compra</b>, logo abaixo. Na banca, marque o que
+                pegou de cada fornecedor e toque em <b>Fechar fornecedor</b>:
+                a compra vai para <b>4 Conferir</b>, e o estoque entra quando
+                ela for conferida.
               </p>
               <div id="bsum"></div>
               <div id="buy"></div>
@@ -2145,11 +2261,16 @@
           <div class="p-cli card">
             <div class="hd">
               <div>
-                <h2 style="margin: 0">Por cliente</h2>
+                <h2 id="cliTit" style="margin: 0">Por cliente</h2>
                 <div id="cliRes" class="mut"></div>
               </div>
-              <button id="romaneio" type="button">Romaneio (PDF)</button>
+              <div class="row" style="gap: 6px">
+                <button id="romaneio" type="button">Romaneio (PDF)</button
+                ><button id="listaEnt" type="button">Lista de entregas (PDF)</button
+                ><button id="cliFechar" class="pri" type="button">Consolidar</button>
+              </div>
             </div>
+            <div id="pendCli"></div>
             <div id="cli" class="grid"></div>
           </div>
           <div class="p-med card">
@@ -2315,12 +2436,14 @@
     </nav>
     <div class="sheet" id="sheet" hidden>
       <div class="sg">
-        <button data-t="in" aria-current="true">Pedidos</button
-        ><button data-t="buy">Totais<i id="bP"></i></button
-        ><button data-t="cmp">Compras<i id="bC"></i></button
-        ><button data-t="cli">Clientes</button
-        ><button data-t="med">Medidas</button
+        <button data-t="in" aria-current="true">1 Pedidos</button
+        ><button data-t="pre">2 Preços</button
+        ><button data-t="buy">3 Comprar<i id="bP"></i></button
+        ><button data-t="cmp">4 Conferir<i id="bC"></i></button
+        ><button data-t="cli">5 Entregar</button
+        ><span class="ssep">Mais</span
         ><button data-t="est">Estoque</button
+        ><button data-t="med">Medidas</button
         ><button data-t="con">Consolidados</button>
       </div>
     </div>
@@ -2362,10 +2485,11 @@
     </dialog>
     <dialog id="prDlg">
       <div class="hd" style="margin-bottom: 8px">
-        <h2 style="margin: 0; font-size: 17px">Preços e entrega</h2>
+        <h2 id="prTit" style="margin: 0; font-size: 17px">Preços</h2>
         <button id="prFechar" type="button">Fechar</button>
       </div>
       <p style="margin: 0 0 10px"><b id="prNome"></b></p>
+      <div id="prEntBox">
       <label class="mut" for="prTipo">Entrega</label>
       <select id="prTipo" style="width: 100%">
         <option value="">Não definida</option>
@@ -2382,7 +2506,9 @@
         aria-label="Observação"
         style="width: 100%; margin-top: 8px"
       />
-      <div class="hd" style="margin: 14px 0 4px">
+      </div>
+      <div id="prPrcBox">
+      <div class="hd" style="margin: 0 0 4px">
         <h3 style="margin: 0; font-size: 15px">Preços de hoje</h3>
         <button id="prAnt" type="button">Usar preços anteriores</button>
       </div>
@@ -2391,9 +2517,22 @@
         do cliente.
       </p>
       <div id="prItens"></div>
+      </div>
       <div class="bar2">
         <button id="prSalvar" class="pri" type="button">Salvar</button>
       </div>
+    </dialog>
+    <dialog id="cadDlg">
+      <div class="hd" style="margin-bottom: 8px">
+        <h2 style="margin: 0; font-size: 17px">Clientes cadastrados (<span id="cadN">0</span>)</h2>
+        <button id="cadFechar" type="button">Fechar</button>
+      </div>
+      <div id="cadNovoBox" class="row" style="margin-bottom: 8px">
+        <input id="cadNovo" placeholder="Nome do cliente novo" aria-label="Nome do cliente novo" style="flex: 1" />
+        <button id="cadAdd" type="button">Cadastrar</button>
+      </div>
+      <input id="cadBusca" type="search" placeholder="Buscar cliente" aria-label="Buscar cliente" style="width: 100%" />
+      <div id="cadLista"></div>
     </dialog>
     <div id="toast"></div>
 
@@ -3065,6 +3204,7 @@
       //           (q = quanto foi entregue, d = quanto o estoque mudou; g = grupo dos movimentos no estoque)
       // Estoque: "Entregue" desconta do estoque o que foi para o cliente; "Desfazer entregue" devolve.
       // A lista de compra e o Consolidar passam a contar só o que ainda NÃO foi entregue.
+      // Telas separadas: "Preços" (cedo, antes da compra) e "Entrega" (opcional, quando o dono souber o local).
       // Quem mexe: preços e entrega só o dono (área "precos" no Codigo.gs); "Entregue" qualquer um (área "entregas").
       K.lid = "pedidos-ceasa-lista-id";
       K.pdia = "pedidos-ceasa-precos-dia";
@@ -3126,23 +3266,43 @@
         }
         return m;
       }
-      // quanto de cada produto (unidade do estoque) já foi entregue nesta lista
-      function entreguesMap() {
+      // quanto de cada produto (unidade do estoque) já foi entregue (ou cancelado = "Não entregue") nesta lista
+      function entreguesMap(cancelados) {
         const m = new Map();
         for (const e of Object.values(lj(K.ent, {})))
-          for (const x of (e && e.mv) || []) m.set(x.k, (m.get(x.k) || 0) + (x.q || 0));
+          if (e && !!e.cancel === !!cancelados)
+            for (const x of e.mv || []) m.set(x.k, (m.get(x.k) || 0) + (x.q || 0));
         return m;
+      }
+      // clientes da lista que ainda não foram marcados Entregue nem Não entregue (o Consolidar espera por eles)
+      function clientesSemEntrega() {
+        const ent = lj(K.ent, {});
+        return ultimaCl ? [...ultimaCl.values()].filter((c) => !ent[cliK(c)]).map((c) => c.nome) : [];
+      }
+      // Não entregue: o cliente sai da pendência sem mexer no estoque (a mercadoria continua lá)
+      function marcarNaoEntregue(c) {
+        if (!confirm(`Marcar ${c.nome} como NÃO entregue?\n\nO estoque não muda. Dá para desfazer depois.`)) return;
+        const ent = lj(K.ent, {}),
+          mv = [...precisaCli(c)].map(([k, x]) => ({ k, n: x.n, u: x.u, q: x.q, d: 0 }));
+        ent[cliK(c)] = { cancel: true, por: window.quemEsta ? quemEsta() : "", em: Date.now(), mv };
+        lset(K.ent, JSON.stringify(ent));
+        render();
+        toast(`${c.nome}: não entregue`);
       }
       // chamado no render(): a lista de compra passa a mostrar só o que falta entregar
       function aplicarEntregues(L) {
-        const m = entreguesMap();
-        if (!m.size) return;
+        const m = entreguesMap(false),
+          mc = entreguesMap(true);
+        if (!m.size && !mc.size) return;
         for (const r of L.rows) {
-          const e = m.get(sem(r.p) + "|" + r.un) || 0;
-          if (!e) continue;
+          const k = sem(r.p) + "|" + r.un,
+            e = m.get(k) || 0,
+            c = mc.get(k) || 0;
+          if (!e && !c) continue;
           r.ped = r.total;
           r.ent = Math.min(e, r.total);
-          r.total = Math.max(0, Math.round((r.total - e) * 100) / 100);
+          r.canc = Math.min(c, r.total - r.ent);
+          r.total = Math.max(0, Math.round((r.total - e - c) * 100) / 100);
         }
       }
 
@@ -3193,7 +3353,15 @@
         const k = cliK(c),
           ent = lj(K.ent, {}),
           rec = ent[k];
-        if (!rec || !confirm(`Desfazer "entregue" de ${c.nome}? O que saiu volta para o estoque.`)) return;
+        if (
+          !rec ||
+          !confirm(
+            rec.cancel
+              ? `Desfazer "não entregue" de ${c.nome}? Ele volta a ficar pendente.`
+              : `Desfazer "entregue" de ${c.nome}? O que saiu volta para o estoque.`,
+          )
+        )
+          return;
         for (const x of rec.mv || []) {
           const e = get(ES, x.k);
           if (e) e.q = r2(e.q - x.d); // d é negativo: devolve
@@ -3253,7 +3421,38 @@
         });
       }
 
+      // o painel de clientes aparece em duas etapas: "2 Preços" (aba pre) e "5 Entregar" (aba cli)
+      function modoCli() {
+        const a = $("app"),
+          pc = window.matchMedia && matchMedia("(min-width: 901px)").matches;
+        return (pc ? a.dataset.d : a.dataset.t) === "pre" ? "precos" : "entrega";
+      }
+      // contadores do topo: quantos clientes já têm todos os preços e quantos já foram entregues
+      function resumoDia(cl) {
+        const conf = [...cl.values()].filter((c) => confirmado(c.nome));
+        if (!conf.length) return "";
+        const ent = lj(K.ent, {}),
+          comPreco = conf.filter((c) => contaCli(c).faltam === 0).length,
+          entregues = conf.filter((c) => ent[cliK(c)] && !ent[cliK(c)].cancel).length;
+        return `<span><b>${comPreco}</b>/${conf.length} com preço</span><span><b>${entregues}</b>/${conf.length} entregues</span>`;
+      }
+      // lista ficou vazia (de qualquer jeito): zera preços do dia e entregas, como na Nova lista
+      function zerarDiaSeTiver() {
+        if (Object.keys(pdiaLer()).length || Object.keys(lj(K.ent, {})).length) limparDia();
+      }
+
       function renderCli(cl) {
+        const modo = modoCli();
+        $("cliTit").textContent = modo === "precos" ? "2 · Preços por cliente" : "5 · Entregar";
+        $("romaneio").style.display = modo === "precos" ? "" : "none";
+        $("listaEnt").style.display = modo === "entrega" ? "" : "none";
+        $("cliFechar").style.display =
+          modo === "entrega" && (!window.Nuvem || !Nuvem.usuario || Nuvem.usuario.acoes.includes("tudo") || Nuvem.usuario.acoes.includes("consolidar"))
+            ? ""
+            : "none";
+        // só cliente cadastrado/confirmado ganha cartão; os outros ficam em "Aguardando confirmação"
+        renderPendentes([...cl.values()].filter((c) => !confirmado(c.nome)));
+        cl = new Map([...cl].filter(([, c]) => confirmado(c.nome)));
         if (!cl.size) {
           $("cli").innerHTML = '<p class="vazio">Nenhum cliente ainda.</p>';
           $("cliRes").textContent = "";
@@ -3265,12 +3464,18 @@
         let nEnt = 0,
           totalGeral = 0,
           faltamGeral = 0;
-        $("cli").innerHTML = ordemCli(cl)
+        const ordem =
+          modo === "precos" ? [...cl.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")) : ordemCli(cl);
+        let nPreco = 0,
+          nCanc = 0;
+        $("cli").innerHTML = ordem
           .map((c) => {
             const k = cliK(c),
               conta = contaCli(c),
               en = ent[k];
-            if (en) nEnt++;
+            if (en && !en.cancel) nEnt++;
+            if (en && en.cancel) nCanc++;
+            if (!conta.faltam) nPreco++;
             totalGeral += conta.total;
             faltamGeral += conta.faltam;
             const hora = en ? new Date(en.em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
@@ -3278,14 +3483,14 @@
               `<div class="cli${en ? " ok" : ""}" data-c="${esc(k)}">` +
               `<div class="cliTop"><h3>${esc(c.nome)}</h3>` +
               (en
-                ? `<span class="entOk">Entregue${en.por ? " por " + esc(en.por) : ""} às ${hora}</span>`
+                ? `<span class="entOk${en.cancel ? " canc" : ""}">${en.cancel ? "Não entregue" : "Entregue"}${en.por ? " por " + esc(en.por) : ""} às ${hora}</span>`
                 : "") +
               `</div>` +
-              (conta.e && conta.e.tipo
-                ? `<div class="entInfo">${esc(txtEntrega(conta.e))}</div>`
-                : editaPreco
-                  ? `<div class="entInfo mut">Entrega não definida</div>`
-                  : "") +
+              (modo !== "entrega"
+                ? ""
+                : conta.e && conta.e.tipo
+                  ? `<div class="entInfo">${esc(txtEntrega(conta.e))}</div>`
+                  : `<div class="entInfo mut">Entrega: a definir</div>`) +
               `<ul class="itP">` +
               conta.linhas
                 .map(
@@ -3303,19 +3508,25 @@
               c.obs.map((o) => `<div class="mut">${esc(o)}</div>`).join("") +
               `<div class="cliTot"><span>Total a cobrar${conta.faltam ? ` <small class="semP">(falta ${conta.faltam} preço${conta.faltam > 1 ? "s" : ""})</small>` : ""}</span><b>${brl(conta.total)}</b></div>` +
               `<div class="cliAc">` +
-              (marca
-                ? en
-                  ? `<button data-a="desent" title="Desfazer entregue">Desfazer</button>`
-                  : `<button data-a="ent" class="pri">Entregue</button>`
-                : "") +
-              `<button data-a="pdfc">PDF do cliente</button>` +
-              (editaPreco ? `<button data-a="prec">Preços e entrega</button>` : "") +
+              (modo === "precos"
+                ? (editaPreco ? `<button data-a="prec" class="pri">Preços</button>` : "") +
+                  `<button data-a="pdfc">PDF</button>`
+                : (marca
+                    ? en
+                      ? `<button data-a="desent" title="Desfazer">Desfazer</button>`
+                      : `<button data-a="ent" class="pri">Entregue</button><button data-a="canc">Não entregue</button>`
+                    : "") +
+                  (editaPreco ? `<button data-a="entg">Local</button>` : "") +
+                  `<button data-a="pdfc">PDF</button>`) +
               `</div></div>`
             );
           })
           .join("");
         $("cliRes").textContent =
-          `Entregues ${nEnt} de ${cl.size} · Total ${brl(Math.round(totalGeral * 100) / 100)}` +
+          (modo === "precos"
+            ? `Com todos os preços: ${nPreco} de ${cl.size}`
+            : `Entregues ${nEnt} de ${cl.size}` + (nCanc ? ` · Não entregues ${nCanc}` : "")) +
+          ` · Total ${brl(Math.round(totalGeral * 100) / 100)}` +
           (faltamGeral ? ` · ${faltamGeral} sem preço` : "");
       }
 
@@ -3328,16 +3539,25 @@
         if (!c) return;
         const a = b.dataset.a;
         if (a === "ent") marcarEntregue(c);
+        else if (a === "canc") marcarNaoEntregue(c);
         else if (a === "desent") desfazerEntregue(c);
         else if (a === "pdfc") pdfCliente(c);
-        else if (a === "prec") abrirPrecos(c);
+        else if (a === "prec") abrirPrecos(c, "precos");
+        else if (a === "entg") abrirPrecos(c, "entrega");
       });
       $("romaneio").onclick = () => pdfRomaneio();
+      $("listaEnt").onclick = () => pdfListaEntregas();
+      $("cliFechar").onclick = () => $("cons").click(); // "Fechar lista" = Consolidar
 
-      // ---------- tela do dono: preços e entrega do cliente ----------
-      let prCli = null;
-      function abrirPrecos(c) {
+      // ---------- telas do dono: preços (modo "precos") ou entrega (modo "entrega") do cliente ----------
+      let prCli = null,
+        prModo = "precos";
+      function abrirPrecos(c, modo) {
         prCli = c;
+        prModo = modo || "precos";
+        $("prTit").textContent = prModo === "entrega" ? "Local de entrega" : "Preços";
+        $("prEntBox").style.display = prModo === "entrega" ? "" : "none";
+        $("prPrcBox").style.display = prModo === "precos" ? "" : "none";
         const k = cliK(c),
           d = pdiaLer()[k] || {},
           mem = lj(K.pmem, {})[k] || {},
@@ -3355,17 +3575,17 @@
               p = d.p && Object.hasOwn(d.p, pk) ? d.p[pk] : null,
               m = mem[pk],
               so = d.so && d.so[pk];
+            // a sugestão (último preço do cliente) fica escrita embaixo, NÃO dentro do campo
             const selo =
-              p !== null
-                ? '<span class="selo hoje">definido</span>'
-                : m
-                  ? `<span class="selo ant">anterior ${m.d === hoje ? "hoje" : m.d.slice(8, 10) + "/" + m.d.slice(5, 7)}</span>`
-                  : '<span class="selo sem">sem preço</span>';
+              (p !== null ? '<span class="selo hoje">definido</span>' : '<span class="selo sem">sem preço</span>') +
+              (m && p === null
+                ? `<span class="mut prAntTxt">anterior: ${brl(m.v)} (${m.d === hoje ? "hoje" : m.d.slice(8, 10) + "/" + m.d.slice(5, 7)})</span>`
+                : "");
             return (
               `<div class="prL" data-k="${esc(pk)}">` +
               `<div class="prN"><b>${esc(x.produto)}</b> <span class="mut">· ${UN_NOME[x.un] || x.un} · ${fmt(x.qtd)} ${AB[x.un]}</span><br>${selo}` +
               `<label class="prSo"><input type="checkbox"${so ? " checked" : ""}> só neste pedido</label></div>` +
-              `<input class="prV" inputmode="decimal" placeholder="${m ? esc(String(m.v).replace(".", ",")) : "R$"}"` +
+              `<input class="prV" inputmode="decimal" placeholder="R$" data-ant="${m ? esc(String(m.v).replace(".", ",")) : ""}"` +
               ` value="${p !== null ? esc(p.toFixed(2).replace(".", ",")) : ""}" aria-label="Preço de ${esc(x.produto)} por ${UN_NOME[x.un] || x.un}">` +
               `</div>`
             );
@@ -3384,8 +3604,8 @@
           .querySelectorAll(".prL")
           .forEach((l) => {
             const v = l.querySelector(".prV");
-            if (!v.value && v.placeholder && v.placeholder !== "R$") {
-              v.value = v.placeholder;
+            if (!v.value && v.dataset.ant) {
+              v.value = v.dataset.ant;
               n++;
             }
           });
@@ -3397,24 +3617,45 @@
         if (!c) return;
         const k = cliK(c),
           pdia = pdiaLer(),
-          pmem = lj(K.pmem, {}),
+          atual = pdia[k] || {};
+        if (prModo === "entrega") {
+          // só a entrega: os preços ficam como estão
+          const tipo = $("prTipo").value;
+          atual.e = tipo
+            ? {
+                tipo,
+                local: tipo === "caminhao" ? $("prLocal").value.trim() : "",
+                hora: tipo === "caminhao" ? $("prHora").value : "",
+                obs: $("prObs").value.trim(),
+              }
+            : null;
+          pdia[k] = atual;
+          pdiaGravar(pdia);
+          $("prDlg").close();
+          render();
+          toast(`Entrega de ${c.nome} salva`);
+          return;
+        }
+        // só os preços: a entrega fica como está
+        const pmem = lj(K.pmem, {}),
           hoje = hojeISO(),
-          d = { p: {}, so: {}, e: null };
+          p = {},
+          so = {};
         let erro = "";
         $("prItens")
           .querySelectorAll(".prL")
           .forEach((l) => {
             const pk = l.dataset.k,
               txtV = l.querySelector(".prV").value.trim(),
-              so = l.querySelector(".prSo input").checked;
+              soAq = l.querySelector(".prSo input").checked;
             if (!txtV) return;
             const v = lerPreco(txtV);
             if (v === null) {
               erro = erro || `Preço inválido: "${txtV}"`;
               return;
             }
-            d.p[pk] = v;
-            if (so) d.so[pk] = true;
+            p[pk] = v;
+            if (soAq) so[pk] = true;
             else {
               pmem[k] = pmem[k] || {};
               pmem[k][pk] = { v, d: hoje };
@@ -3424,15 +3665,9 @@
           toast(erro);
           return;
         }
-        const tipo = $("prTipo").value;
-        if (tipo)
-          d.e = {
-            tipo,
-            local: tipo === "caminhao" ? $("prLocal").value.trim() : "",
-            hora: tipo === "caminhao" ? $("prHora").value : "",
-            obs: $("prObs").value.trim(),
-          };
-        pdia[k] = d;
+        atual.p = p;
+        atual.so = so;
+        pdia[k] = atual;
         pdiaGravar(pdia);
         lset(K.pmem, JSON.stringify(pmem));
         $("prDlg").close();
@@ -3456,7 +3691,7 @@
           alert(
             `Não dá para gerar o PDF de ${c.nome}: falta preço em ${quais.length} item${quais.length > 1 ? "s" : ""}:\n\n` +
               quais.join("\n") +
-              "\n\nO dono precisa lançar em \"Preços e entrega\".",
+              "\n\nO dono precisa lançar em \"Preços\".",
           );
           return;
         }
@@ -3481,15 +3716,71 @@
         );
       }
 
-      // Romaneio (funcionário): resumo + uma página por cliente, com local, horário, observação e preços.
+      // Lista de entregas (etapa 5): uma linha por cliente, em ordem de horário — onde levar e quanto cobrar
+      function pdfListaEntregas() {
+        const cl = ultimaCl,
+          lista = cl ? ordemCli(new Map([...cl].filter(([, c]) => confirmado(c.nome)))) : [];
+        if (!lista.length) {
+          toast("Nenhum cliente confirmado na lista");
+          return;
+        }
+        const M = 42,
+          ent = lj(K.ent, {});
+        const cols = [
+          { h: "Ok", x: M, caixa: 1 },
+          { h: "Cliente", x: M + 22 },
+          { h: "Entrega (local · horário · obs.)", x: M + 190 },
+          { h: "Total", x: 553, r: 1, b: 1 },
+        ];
+        let geral = 0;
+        const rows = lista.map((c) => {
+          const conta = contaCli(c),
+            e = conta.e || {},
+            st = ent[cliK(c)];
+          geral += conta.total;
+          const onde =
+            e.tipo === "banca"
+              ? ["Retira na banca", e.obs].filter(Boolean).join(" · ")
+              : e.tipo === "caminhao"
+                ? [e.local, e.hora, e.obs].filter(Boolean).join(" · ") || "Caminhão"
+                : "a definir";
+          return {
+            c: [
+              "",
+              c.nome + (st ? (st.cancel ? " (não entregue)" : " (entregue)") : ""),
+              onde,
+              brl(conta.total) + (conta.faltam ? " *" : ""),
+            ],
+            cx: st ? 0 : 1,
+            g: !!st,
+            k: conta.faltam ? 2 : 0,
+          };
+        });
+        const falt = lista.filter((c) => contaCli(c).faltam).length;
+        rows.push({
+          h: "Total a cobrar",
+          s: falt ? `* ${falt} cliente(s) com item sem preço: total parcial` : "",
+          r: brl(Math.round(geral * 100) / 100),
+          rk: falt ? 2 : 1,
+        });
+        mkPdf(
+          "Lista de entregas",
+          `${nomeLista} · ${lista.length} clientes · ${new Date().toLocaleDateString("pt-BR")}`,
+          cols,
+          rows,
+          "entregas",
+          { rodape: "Documento sem valor fiscal · gerado por " + ((window.quemEsta && quemEsta()) || "") },
+        );
+      }
+
+      // Romaneio (funcionário): uma página por cliente confirmado, com entrega, observação e preços.
       function pdfRomaneio() {
         const cl = ultimaCl;
         if (!cl || !cl.size) {
           toast("Nenhum cliente na lista");
           return;
         }
-        const M = 42,
-          ent = lj(K.ent, {});
+        const M = 42;
         const cols = [
           { h: "Sep.", x: M, caixa: 1 },
           { h: "Qtd", x: M + 76, r: 1 },
@@ -3497,42 +3788,19 @@
           { h: "Preço", x: 450, r: 1 },
           { h: "Subtotal", x: 553, r: 1, b: 1 },
         ];
-        const lista = ordemCli(cl),
+        const lista = ordemCli(new Map([...cl].filter(([, c]) => confirmado(c.nome)))),
           contas = lista.map((c) => ({ c, conta: contaCli(c) }));
-        const rows = [{ h: "Resumo da rodada", s: "Cliente, como entregar e total a cobrar. Detalhes nas próximas páginas." }];
-        // página 1: resumo
-        let geral = 0,
-          faltam = 0;
-        for (const { c, conta } of contas) {
-          geral += conta.total;
-          faltam += conta.faltam;
-          const como = conta.e && conta.e.tipo
-            ? conta.e.tipo === "banca" ? "banca" : "caminhão" + (conta.e.hora ? " " + conta.e.hora : "")
-            : "";
-          rows.push({
-            c: [
-              "",
-              "",
-              [c.nome, como, ent[cliK(c)] ? "entregue" : ""].filter(Boolean).join(" · "),
-              conta.faltam ? conta.faltam + " sem preço" : "",
-              conta.faltam && !conta.total ? "a definir" : brl(conta.total),
-            ],
-            g: !!ent[cliK(c)],
-            k: conta.faltam ? 2 : 0,
-          });
+        if (!lista.length) {
+          toast("Nenhum cliente confirmado na lista");
+          return;
         }
-        rows.push({
-          h: "Total da rodada",
-          s: faltam ? `${faltam} item(ns) ainda sem preço (aparecem como "a definir")` : "",
-          r: brl(Math.round(geral * 100) / 100),
-          rk: faltam ? 2 : 1,
-        });
-        // uma página por cliente
+        const rows = [];
+        // uma página por cliente (sem página de resumo)
         for (const { c, conta } of contas) {
-          rows.push({ quebra: 1 });
+          rows.push({ quebra: 1 }); // na primeira, não faz nada (página ainda vazia)
           rows.push({
             h: c.nome,
-            s: txtEntrega(conta.e) || "Entrega não definida",
+            s: txtEntrega(conta.e) || "Entrega: a definir",
             r: "Total " + brl(conta.total) + (conta.faltam ? " (parcial)" : ""),
             rk: conta.faltam ? 2 : 1,
           });
@@ -3560,6 +3828,260 @@
         );
       }
 
+
+      // =====================================================================
+      // Cadastro de clientes e confirmação ao colar o pedido
+      // =====================================================================
+      // K.clis = {id: {nome, t}}  (por enquanto só o nome; começa vazio)
+      // Ao colar um pedido no "Novo pedido", cada cliente da mensagem precisa ser CONFIRMADO:
+      //   - nome igual a um cadastrado (sem diferenciar maiúscula/acento): "É o cliente X?" → Confirmar
+      //   - senão: "Cadastrar e confirmar" (com o nome editável)
+      //   - ou escolher outro cliente do cadastro (o pedido passa a usar o nome do cadastro)
+      // O pedido só entra na lista com todos confirmados. Na aba Clientes, só cliente cadastrado
+      // ganha cartão (preços, entrega, PDF); os outros aparecem em "Aguardando confirmação".
+      // Quem mexe: dono e funcionário (área "clientes" no Codigo.gs).
+      K.clis = "pedidos-ceasa-clientes";
+
+      const cadastro = () => lj(K.clis, {});
+      const salvarCadastro = (c) => lset(K.clis, JSON.stringify(c));
+      const nomeK = (n) => sem(n).trim();
+      function cliPorNome(nome) {
+        const k = nomeK(nome);
+        for (const [id, x] of Object.entries(cadastro())) if (nomeK(x.nome) === k) return { id, ...x };
+        return null;
+      }
+      const confirmado = (nome) => !!cliPorNome(nome);
+      function nomesCadastro() {
+        return Object.values(cadastro())
+          .map((x) => x.nome)
+          .sort((a, b) => a.localeCompare(b, "pt-BR"));
+      }
+      // cadastra (se ainda não existir) e devolve o nome oficial
+      function cadastrar(nome) {
+        nome = String(nome || "").replace(/\s+/g, " ").trim();
+        if (!nome) return "";
+        const ja = cliPorNome(nome);
+        if (ja) return ja.nome;
+        const c = cadastro();
+        c["c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)] = { nome, t: Date.now() };
+        salvarCadastro(c);
+        return nome;
+      }
+
+      // confirmações do texto que está no "Novo pedido": nome na mensagem (normalizado) -> nome do cadastro
+      const confNovo = new Map();
+      const resumoItens = (c) => {
+        const its = itensCli(c),
+          duv = its.filter((x) => x.av).length;
+        return (
+          its
+            .filter((x) => !x.av)
+            .map((x) => `${fmt(x.qtd)} ${AB[x.un]} ${x.produto}`)
+            .join(" · ") + (duv ? ` · ${duv} dúvida${duv > 1 ? "s" : ""} de unidade` : "")
+        );
+      };
+      // cartão de um cliente para confirmar; alvo = nome oficial já confirmado (ou "")
+      function cartaoConf(c, alvo) {
+        const msg = esc(c.nome),
+          k = esc(cliK(c)),
+          outros = nomesCadastro()
+            .map((n) => `<option value="${esc(n)}">${esc(n)}</option>`)
+            .join(""),
+          sel = outros
+            ? `<select data-a="outro" aria-label="Escolher outro cliente"><option value="">Outro cliente…</option>${outros}</select>`
+            : "";
+        if (alvo)
+          return (
+            `<div class="cf ok" data-k="${k}" data-msg="${msg}"><div class="cfTop"><span class="mut">Na mensagem: ${msg}</span><span class="selo hoje">confirmado</span></div>` +
+            `<b>${esc(alvo)}</b><div class="mut cfIt">${esc(resumoItens(c))}</div>` +
+            `<button data-a="trocar" class="lnk">Trocar</button></div>`
+          );
+        const sug = cliPorNome(c.nome);
+        if (sug)
+          return (
+            `<div class="cf" data-k="${k}" data-msg="${msg}"><span class="mut">Na mensagem: ${msg}</span>` +
+            `<div class="cfQ">É o cliente <b>${esc(sug.nome)}</b>?</div><div class="mut cfIt">${esc(resumoItens(c))}</div>` +
+            `<div class="cfAc"><button data-a="conf" data-nome="${esc(sug.nome)}" class="pri">Confirmar</button>${sel}</div></div>`
+          );
+        return (
+          `<div class="cf" data-k="${k}" data-msg="${msg}"><div class="cfTop"><span class="mut">Na mensagem: ${msg}</span><span class="selo sem">cliente novo</span></div>` +
+          `<input class="cfNome" value="${msg}" aria-label="Nome do cliente para cadastrar"><div class="mut cfIt">${esc(resumoItens(c))}</div>` +
+          `<div class="cfAc"><button data-a="cad" class="pri">Cadastrar e confirmar</button>${sel}</div></div>`
+        );
+      }
+
+      // painel embaixo do "Novo pedido" (chamado no render)
+      function renderConf() {
+        const t = $("novo").value;
+        const cls = t.trim() ? [...parse(t).cl.values()] : [];
+        const ks = new Set(cls.map(cliK));
+        for (const k of [...confNovo.keys()]) if (!ks.has(k) || !confirmado(confNovo.get(k))) confNovo.delete(k);
+        const n = cls.filter((c) => confNovo.has(cliK(c))).length,
+          falta = cls.length - n;
+        $("confCli").innerHTML = cls.length
+          ? `<p class="cfRes">Confirme os clientes (${n} de ${cls.length} confirmado${n === 1 ? "" : "s"})</p>` +
+            cls.map((c) => cartaoConf(c, confNovo.get(cliK(c)) || "")).join("")
+          : "";
+        $("salvar").textContent = falta ? `Salvar pedido (falta confirmar ${falta})` : "Salvar pedido";
+        $("salvar").classList.toggle("espera", falta > 0);
+      }
+      function faltaConfirmar() {
+        const t = $("novo").value;
+        return t.trim() ? [...parse(t).cl.values()].filter((c) => !confNovo.has(cliK(c))).length : 0;
+      }
+      // antes de salvar: troca no texto o nome da mensagem pelo nome do cadastro
+      function aplicarConfirmacoes() {
+        for (const c of parse($("novo").value).cl.values()) {
+          const alvo = confNovo.get(cliK(c));
+          if (alvo && alvo !== c.nome) trocarNomeNovo(c.nome, alvo);
+        }
+        confNovo.clear();
+      }
+      // renomeia só no "Novo pedido" (renomearCliente mexe também na lista)
+      function trocarNomeNovo(de, para) {
+        const txt = $("txt").value;
+        renomearCliente(de, para);
+        $("txt").value = txt;
+      }
+
+      // ações nos cartões (Novo pedido e "Aguardando confirmação")
+      function acaoConf(e, naLista) {
+        const el = e.target.closest("[data-a]");
+        if (!el || (el.tagName === "SELECT" && e.type !== "change") || (el.tagName !== "SELECT" && e.type === "change")) return;
+        const box = el.closest(".cf"),
+          k = box.dataset.k,
+          msg = box.dataset.msg,
+          a = el.dataset.a;
+        if (!pode("editar", "clientes")) {
+          toast("Você não tem permissão para confirmar clientes");
+          return;
+        }
+        let alvo = "";
+        if (a === "conf") alvo = el.dataset.nome;
+        else if (a === "outro") alvo = el.value;
+        else if (a === "cad") {
+          const nome = box.querySelector(".cfNome").value.trim();
+          if (!nome) {
+            toast("Escreva o nome do cliente");
+            return;
+          }
+          alvo = cadastrar(nome);
+        } else if (a === "trocar") {
+          confNovo.delete(k);
+          render();
+          return;
+        }
+        if (!alvo) return;
+        if (naLista) {
+          // cliente da lista atual: passa a usar o nome do cadastro
+          if (nomeK(alvo) !== k || alvo !== msg) renomearCliente(msg, alvo);
+          toast(`${alvo}: confirmado`);
+        } else confNovo.set(k, alvo);
+        render();
+      }
+      $("confCli").addEventListener("click", (e) => acaoConf(e, false));
+      $("confCli").addEventListener("change", (e) => acaoConf(e, false));
+      $("pendCli").addEventListener("click", (e) => acaoConf(e, true));
+      $("pendCli").addEventListener("change", (e) => acaoConf(e, true));
+
+      // clientes da lista que não estão no cadastro (ex.: nome mudado direto em "Pedidos da lista atual")
+      function renderPendentes(pend) {
+        $("pendCli").innerHTML = pend.length
+          ? `<div class="pendBox"><b>Aguardando confirmação (${pend.length})</b><p class="mut" style="margin:2px 0 6px">Esses clientes ainda não têm cartão, preço nem PDF.</p>` +
+            pend.map((c) => cartaoConf(c, "")).join("") +
+            `</div>`
+          : "";
+      }
+
+      // ---------- tela de cadastro ----------
+      function renderCadastro() {
+        const busca = nomeK($("cadBusca").value || ""),
+          podeMexer = pode("editar", "clientes"),
+          lista = Object.entries(cadastro())
+            .filter(([, x]) => !busca || nomeK(x.nome).includes(busca))
+            .sort((a, b) => a[1].nome.localeCompare(b[1].nome, "pt-BR"));
+        $("cadN").textContent = Object.keys(cadastro()).length;
+        $("cadLista").innerHTML = lista.length
+          ? lista
+              .map(
+                ([id, x]) =>
+                  `<div class="sv" data-id="${esc(id)}"><b>${esc(x.nome)}</b>` +
+                  (podeMexer
+                    ? `<div class="hsa"><button data-a="ren">Renomear</button><button data-a="exc" class="xx" aria-label="Excluir ${esc(x.nome)}" title="Excluir">🗑</button></div>`
+                    : "") +
+                  `</div>`,
+              )
+              .join("")
+          : `<p class="mut">${busca ? "Nenhum cliente encontrado." : "Nenhum cliente cadastrado ainda. Eles entram aqui ao confirmar um pedido."}</p>`;
+        $("cadNovoBox").style.display = podeMexer ? "" : "none";
+      }
+      $("cadAbrir").onclick = () => {
+        $("cadBusca").value = "";
+        renderCadastro();
+        $("cadDlg").showModal();
+      };
+      $("cadFechar").onclick = () => $("cadDlg").close();
+      $("cadBusca").addEventListener("input", renderCadastro);
+      $("cadAdd").onclick = () => {
+        const n = $("cadNovo").value.trim();
+        if (!n) return;
+        if (cliPorNome(n)) {
+          toast("Esse cliente já está cadastrado");
+          return;
+        }
+        cadastrar(n);
+        $("cadNovo").value = "";
+        renderCadastro();
+        render();
+      };
+      $("cadLista").addEventListener("click", (e) => {
+        const b = e.target.closest("button[data-a]");
+        if (!b || !pode("editar", "clientes")) return;
+        const id = b.closest("[data-id]").dataset.id,
+          c = cadastro(),
+          x = c[id];
+        if (!x) return;
+        if (b.dataset.a === "exc") {
+          if (!confirm(`Excluir "${x.nome}" do cadastro?\n\nOs pedidos dele na lista atual ficam aguardando confirmação.`)) return;
+          delete c[id];
+          salvarCadastro(c);
+        } else {
+          const novo = (prompt("Novo nome do cliente", x.nome) || "").replace(/\s+/g, " ").trim();
+          if (!novo || novo === x.nome) return;
+          const outro = cliPorNome(novo);
+          if (outro && outro.id !== id) {
+            toast("Já existe um cliente com esse nome");
+            return;
+          }
+          renomearCadastro(x.nome, novo);
+          c[id] = { ...x, nome: novo };
+          salvarCadastro(c);
+        }
+        renderCadastro();
+        render();
+      });
+      // renomear no cadastro leva junto: nome nos pedidos da lista, preços (do dia e anteriores) e entregas
+      function renomearCadastro(de, para) {
+        renomearCliente(de, para);
+        const a = nomeK(de),
+          b = nomeK(para);
+        if (a === b) return;
+        const mover = (obj) => {
+          if (obj && Object.hasOwn(obj, a)) {
+            obj[b] = obj[a];
+            delete obj[a];
+            return true;
+          }
+          return false;
+        };
+        const pm = lj(K.pmem, {});
+        if (mover(pm)) lset(K.pmem, JSON.stringify(pm));
+        const pd = pdiaLer();
+        if (mover(pd) && pode("editar", "precos")) pdiaGravar(pd);
+        const en = lj(K.ent, {});
+        if (mover(en)) lset(K.ent, JSON.stringify(en));
+      }
+
       function toast(m) {
         const t = $("toast");
         t.textContent = m;
@@ -3569,10 +4091,11 @@
       }
       // data-t = aba do celular; data-d = aba da direita no computador
       const NOMES = {
-        in: "Pedidos",
-        buy: "Totais",
-        cmp: "Compras",
-        cli: "Clientes",
+        in: "1 Pedidos",
+        pre: "2 Preços",
+        buy: "3 Comprar",
+        cmp: "4 Conferir",
+        cli: "5 Entregar",
         med: "Medidas",
         est: "Estoque",
         con: "Consolidados",
@@ -3593,6 +4116,14 @@
           .forEach((b) =>
             b.setAttribute("aria-current", String(b.dataset.t === a.dataset.d)),
           );
+        const v = x === "cmp" ? "cf" : x === "buy" ? "reg" : null;
+        if (v) {
+          $("cmpCard").dataset.v = v;
+          $("cpSeg")
+            .querySelectorAll("button")
+            .forEach((b) => b.setAttribute("aria-current", String(b.dataset.v === v)));
+        }
+        if (x === "pre" || x === "cli") render();
         window.scrollTo(0, 0);
       }
       document
@@ -3616,6 +4147,7 @@
           PD = {}; // lista vazia (Nova lista, Zerar, Consolidar): esquece as decisões
           lset(K.pd, "{}");
         }
+        if (!lin().join("").trim()) zerarDiaSeTiver();
         const { cl, duv } = parse(lin().join("\n")),
           L = lista(cl);
         aplicarEntregues(L);
@@ -3630,6 +4162,7 @@
         pendN = pend;
         $("stats").innerHTML =
           `<span><b>${cl.size}</b> clientes</span><span><b>${L.rows.length}</b> produtos</span><span><b>${fmt(caixas)}</b> caixas a comprar</span>` +
+          resumoDia(cl) +
           (pend ? `<span class="w"><b>${pend}</b> pendências</span>` : "");
         $("bP").textContent = $("bP2").textContent =
           pend + av.length + sug.length || "";
@@ -3753,7 +4286,7 @@
           return (
             `<div class="br ${l.f ? "f" : "o"}" data-k="${esc(l.k)}" data-n="${esc(r.p)}" data-u="${r.un}"><div><span class="pn">${esc(r.p)}</span><span class="conta">${esc(conta)}</span></div>` +
             `<div class="bc">${l.f ? `<span class="buy">Comprar ${qtxt}</span>${exTxt}` : '<span class="ok">ok ✓</span>'}</div>` +
-            `<div class="bm"><span>${r.ent ? "Falta entregar" : "Pedido"} <b>${fmt(r.total)}</b> ${u}${r.ent ? ` <small class="mut">(${fmt(r.ent)} já entregue)</small>` : ""}</span><label>Estoque <input class="ei" inputmode="decimal" value="${l.has ? String(l.q).replace(".", ",") : ""}" placeholder="0" aria-label="Estoque de ${esc(r.p)}"> ${u}</label>${l.f ? `<span>Falta <b>${fmt(l.f)}</b> ${u}</span><button data-add="${l.add}" data-cq="${r.tab ? l.sug : l.f}" data-cu="${r.tab ? bigU(r.p) : r.un}">Comprei ${qtxt}</button>` : ""}</div>` +
+            `<div class="bm"><span>${r.ent || r.canc ? "Falta entregar" : "Pedido"} <b>${fmt(r.total)}</b> ${u}${r.ent || r.canc ? ` <small class="mut">(${[r.ent ? fmt(r.ent) + " já entregue" : "", r.canc ? fmt(r.canc) + " não entregue" : ""].filter(Boolean).join(", ")})</small>` : ""}</span><label>Estoque <input class="ei" inputmode="decimal" value="${l.has ? String(l.q).replace(".", ",") : ""}" placeholder="0" aria-label="Estoque de ${esc(r.p)}"> ${u}</label>${l.f ? `<span>Falta <b>${fmt(l.f)}</b> ${u}</span><button data-add="${l.add}" data-cq="${r.tab ? l.sug : l.f}" data-cu="${r.tab ? bigU(r.p) : r.un}">Comprei ${qtxt}</button>` : ""}</div>` +
             `<div class="cv"><div class="bar"><i style="width:${pct}%"></i></div><span>${st}</span></div></div>`
           );
         };
@@ -3771,6 +4304,7 @@
               : "")
           : '<p class="vazio">Salve o primeiro pedido para montar a lista de compra.</p>';
         renderCli(cl);
+        renderConf();
         renderMed();
         renderEst();
         renderResumo();
@@ -3833,6 +4367,17 @@
       $("txt").addEventListener("input", render);
       $("novo").addEventListener("input", render);
       $("salvar").onclick = () => {
+        if (!$("novo").value.trim()) {
+          toast("Cole um pedido primeiro");
+          return;
+        }
+        const falta = faltaConfirmar();
+        if (falta) {
+          toast(`Confirme ${falta} cliente${falta > 1 ? "s" : ""} antes de salvar`);
+          $("confCli").scrollIntoView({ behavior: "smooth", block: "start" });
+          return;
+        }
+        aplicarConfirmacoes();
         if (!adicionar($("novo").value)) {
           toast("Cole um pedido primeiro");
           return;
@@ -3848,12 +4393,15 @@
         }
         navigator.clipboard.readText().then(
           (t) => {
-            if (adicionar(t)) {
-              render();
-              toast("Pedido salvo na lista");
-            } else toast("Nada copiado");
+            if (!t || !t.trim()) {
+              toast("Nada copiado");
+              return;
+            }
+            $("novo").value = t;
+            render();
+            toast("Confirme os clientes e toque em Salvar pedido");
           },
-          () => toast("Cole na caixa pelo teclado e toque em Salvar"),
+          () => toast("Cole na caixa pelo teclado e confirme os clientes"),
         );
       };
       $("nome").onclick = () => {
@@ -3880,7 +4428,11 @@
           toast("Lista nova pronta: cole o próximo pedido");
           return;
         } // tela já vazia (ex.: depois de Consolidar): só começa uma lista nova
-        if (!confirm("Começar uma lista nova? A atual vai para o Histórico."))
+        if (
+          !confirm(
+            "Descartar a lista atual?\n\nEla NÃO é consolidada e o estoque não muda. Fica guardada no Histórico, de onde dá para reabrir.\n\nPara terminar a rodada normalmente, use Consolidar na etapa 5.",
+          )
+        )
           return;
         adicionar($("novo").value);
         arquivar();
@@ -3889,7 +4441,7 @@
         $("novo").value = "";
         nomeLista = novoNome();
         render();
-        toast("Lista nova criada. A anterior está no Histórico.");
+        toast("Lista descartada (está no Histórico). Pode colar os próximos pedidos.");
       };
       let histTudo = false; // false = mostra só as 5 mais recentes
       function listaHist() {
@@ -4595,6 +5147,16 @@
       // Consolidar (aba Compra): desconta do estoque tudo que está na lista atual (sem passar de zero).
       // Se faltar estoque de algum produto, avisa qual é e deixa voltar para adicionar o estoque.
       $("cons").onclick = () => {
+        const naoResolvidos = clientesSemEntrega();
+        if (naoResolvidos.length) {
+          alert(
+            "Ainda não dá para consolidar. Falta marcar Entregue ou Não entregue em:\n\n" +
+              naoResolvidos.slice(0, 15).join("\n") +
+              (naoResolvidos.length > 15 ? "\n… e mais " + (naoResolvidos.length - 15) : ""),
+          );
+          aba("cli");
+          return;
+        }
         if (!ultima || !ultima.rows.length) {
           toast("Não há pedido para consolidar");
           return;
@@ -5080,7 +5642,8 @@
         // no celular (principalmente iPhone) o jeito que funciona é o menu Compartilhar: salvar em Arquivos, WhatsApp...
         try {
           const file = new File([blob], nome, { type: "application/pdf" });
-          if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          const celular = window.matchMedia && matchMedia("(pointer: coarse)").matches; // tela de toque
+          if (celular && navigator.canShare && navigator.canShare({ files: [file] })) {
             navigator
               .share({ files: [file], title: title })
               .catch((err) => {
@@ -5390,8 +5953,8 @@
         }
         CPD = CPD.concat(its);
         renderCpd();
-        aba("cmp");
         $("cmpCard").dataset.v = "reg";
+        $("cmpCard").scrollIntoView({ behavior: "smooth", block: "start" });
         $("cpSeg")
           .querySelectorAll("button")
           .forEach((x) => x.setAttribute("aria-current", String(x.dataset.v === "reg")));
@@ -5436,7 +5999,7 @@
           cap(f) +
             ": " +
             marc.length +
-            " item(ns) salvos. " +
+            " item(ns) enviados para 4 Conferir. " +
             (CPD.length ? "Faltam " + CPD.length + " na lista." : "Lista concluída."),
         );
         $("cpF").focus();
