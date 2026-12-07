@@ -1871,25 +1871,11 @@
         }
         // arquivos (PDF, backup, .txt): no Apps Script o download direto não funciona,
         // então o arquivo vai para uma pasta do seu Drive e aparece um botão para abrir.
+        // Pelo link do Apps Script o download direto não funciona. Os arquivos NÃO vão mais para o Drive
+        // (fechava uma porta: qualquer login conseguia gravar arquivo público no seu Drive).
+        // PDFs: abra o app pelo endereço do GitHub, onde eles baixam/compartilham direto no celular.
         async function entregarArquivo(blob, nome) {
-          avisar("Preparando arquivo…");
-          try {
-            const b64 = await new Promise((ok, erro) => {
-              const fr = new FileReader();
-              fr.onload = () => ok(String(fr.result).split(",")[1] || "");
-              fr.onerror = erro;
-              fr.readAsDataURL(blob);
-            });
-            const r = await rodar("salvarArquivo", token, b64, nome, blob.type || "application/octet-stream");
-            const d = document.getElementById("arqDlg");
-            document.getElementById("arqNome").textContent = nome;
-            document.getElementById("arqLink").href = r.url;
-            if (d.open) d.close();
-            d.showModal();
-          } catch (e) {
-            if (ehSessao(e)) pedirSenha("Sua sessão expirou. Digite a senha de novo.");
-            else avisar("Não foi possível gerar o arquivo (sem internet?)");
-          }
+          avisar("Para baixar PDFs, abra o app pelo endereço do GitHub (o app instalado no celular).");
         }
         return {
           get token() {
