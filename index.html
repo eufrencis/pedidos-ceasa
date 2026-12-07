@@ -1395,6 +1395,13 @@
         text-transform: uppercase;
         letter-spacing: 0.04em;
       }
+      .sheet .ssep {
+        grid-column: 1 / -1; /* "Mais" ocupa a linha inteira no menu do celular */
+        margin: 8px 0 0;
+      }
+      #pend2:empty {
+        display: none;
+      }
 </style>
   </head>
   <body>
@@ -1405,8 +1412,9 @@
           id="gNome"
           type="text"
           autocomplete="username"
-          autocapitalize="words"
-          placeholder="Seu nome"
+          autocapitalize="none"
+          placeholder="Login"
+          aria-label="Login"
         />
         <input
           id="gPw"
@@ -2078,7 +2086,7 @@
         const d = document.getElementById("dlg");
         if (d && d.open) d.close();
         gNome().value = "";
-        pedirSenha("Você saiu. Entre com seu nome e senha.");
+        pedirSenha("Você saiu. Entre com seu login e senha.");
       }
       async function abrirComToken() {
         carregando("Carregando…");
@@ -2270,6 +2278,7 @@
                 ><button id="cliFechar" class="pri" type="button">Consolidar</button>
               </div>
             </div>
+            <div id="pend2"></div>
             <div id="pendCli"></div>
             <div id="cli" class="grid"></div>
           </div>
@@ -2575,6 +2584,9 @@
         saco: "saco",
         moi: "molho",
         molho: "molho",
+        maco: "molho", // maço, maços, mç
+        macos: "molho",
+        mc: "molho",
         kg: "kg",
         quilo: "kg",
       };
@@ -2584,7 +2596,7 @@
         caixa: "cx",
         bandeja: "bj",
         saco: "sc",
-        molho: "moi",
+        molho: "mç",
         kg: "kg",
       };
       // PAL = correção de nomes: palavra escrita sem acento ou errada -> como deve aparecer.
@@ -2688,6 +2700,7 @@
       // unidade padrão cadastrada na aba Medidas: nome igual, ou o mais específico que começa o nome do produto
       const uniP = (p) => {
         const n = sem(p);
+        if (COMBOS[n] && !Object.hasOwn(UNI, n)) return { u: COMBOS[n].un }; // casadinho = bandeja
         if (Object.hasOwn(UNI, n)) return UNI[n];
         let melhor = null;
         for (const k in UNI)
@@ -3224,7 +3237,31 @@
       }
       const pode = (tipo, area) => (typeof window.podeFazer === "function" ? window.podeFazer(tipo, area) : true);
       const brl = (v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-      const UN_NOME = { unidade: "unidade", caixa: "caixa", bandeja: "bandeja", saco: "saco", molho: "molho", kg: "kg" };
+      const UN_NOME = { unidade: "unidade", caixa: "caixa", bandeja: "bandeja", saco: "saco", molho: "maço", kg: "kg" };
+      // nome da unidade na tela (por dentro continua "molho", para não perder dados já salvos)
+      const NU = (u) => UN_NOME[u] || u;
+
+      // Produtos "combo": para o cliente aparecem como um item só (com preço próprio);
+      // para a compra e o estoque viram as partes. Ex.: 4 casadinho = 2 couve + 2 brócolis (bandeja).
+      const COMBOS = {
+        casadinho: { un: "bandeja", partes: [{ p: "couve", f: 0.5 }, { p: "brócolis", f: 0.5 }] },
+      };
+      function expandirItem(it) {
+        const cb = COMBOS[sem(it.produto).trim()];
+        if (!cb) return [it];
+        return cb.partes.map((x) => ({
+          ...it,
+          produto: x.p,
+          qtd: Math.round(it.qtd * x.f * 100) / 100,
+          obs: [it.obs, it.produto].filter(Boolean).join(", "),
+        }));
+      }
+      // cópia dos clientes com os combos abertos (usada na lista de compra)
+      function clCompra(cl) {
+        const m = new Map();
+        for (const [k, c] of cl) m.set(k, { ...c, itens: c.itens.flatMap(expandirItem) });
+        return m;
+      }
 
       function lerPreco(s) {
         const t = String(s || "").replace(/[^\d,.-]/g, "");
@@ -3252,8 +3289,9 @@
       // pendências não resolvidas ficam de fora, como na lista de compra
       function precisaCli(c) {
         const m = new Map();
-        for (const it of c.itens) {
-          if (it.av && PD[sem(c.nome) + "|" + txt(it)] !== "ok") continue;
+        for (const it0 of c.itens) {
+          if (it0.av && PD[sem(c.nome) + "|" + txt(it0)] !== "ok") continue;
+          for (const it of expandirItem(it0)) {
           const b = baseTab(it.produto),
             r = rend(it.produto),
             tab = r && (it.un === b || it.un === bigU(it.produto)),
@@ -3263,6 +3301,7 @@
           const x = m.get(k) || { n: it.produto, u, q: 0 };
           x.q = Math.round((x.q + q) * 100) / 100;
           m.set(k, x);
+          }
         }
         return m;
       }
@@ -3464,8 +3503,10 @@
         let nEnt = 0,
           totalGeral = 0,
           faltamGeral = 0;
-        const ordem =
+        let ordem =
           modo === "precos" ? [...cl.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")) : ordemCli(cl);
+        // Entregar: quem ainda falta fica em cima; entregues e não entregues descem
+        if (modo === "entrega") ordem = ordem.filter((c) => !ent[cliK(c)]).concat(ordem.filter((c) => ent[cliK(c)]));
         let nPreco = 0,
           nCanc = 0;
         $("cli").innerHTML = ordem
@@ -3583,10 +3624,10 @@
                 : "");
             return (
               `<div class="prL" data-k="${esc(pk)}">` +
-              `<div class="prN"><b>${esc(x.produto)}</b> <span class="mut">· ${UN_NOME[x.un] || x.un} · ${fmt(x.qtd)} ${AB[x.un]}</span><br>${selo}` +
+              `<div class="prN"><b>${esc(x.produto)}</b> <span class="mut">· ${NU(x.un)} · ${fmt(x.qtd)} ${AB[x.un]}</span><br>${selo}` +
               `<label class="prSo"><input type="checkbox"${so ? " checked" : ""}> só neste pedido</label></div>` +
               `<input class="prV" inputmode="decimal" placeholder="R$" data-ant="${m ? esc(String(m.v).replace(".", ",")) : ""}"` +
-              ` value="${p !== null ? esc(p.toFixed(2).replace(".", ",")) : ""}" aria-label="Preço de ${esc(x.produto)} por ${UN_NOME[x.un] || x.un}">` +
+              ` value="${p !== null ? esc(p.toFixed(2).replace(".", ",")) : ""}" aria-label="Preço de ${esc(x.produto)} por ${NU(x.un)}">` +
               `</div>`
             );
           })
@@ -3827,6 +3868,21 @@
           { rodape: "Documento sem valor fiscal · gerado por " + ((window.quemEsta && quemEsta()) || "") },
         );
       }
+
+      // dúvidas na etapa 2: são uma cópia das da etapa 3; o clique é repassado para lá (mesma lógica)
+      $("pend2").addEventListener("click", (e) => {
+        const b = e.target.closest("button");
+        if (!b) return;
+        const de = $("pend2"),
+          para = $("pend");
+        const camposDe = de.querySelectorAll("input,select"),
+          camposPara = para.querySelectorAll("input,select");
+        camposDe.forEach((c, i) => {
+          if (camposPara[i]) camposPara[i].value = c.value;
+        });
+        const alvo = para.querySelectorAll("button")[[...de.querySelectorAll("button")].indexOf(b)];
+        if (alvo) alvo.click();
+      });
 
 
       // =====================================================================
@@ -4149,7 +4205,7 @@
         }
         if (!lin().join("").trim()) zerarDiaSeTiver();
         const { cl, duv } = parse(lin().join("\n")),
-          L = lista(cl);
+          L = lista(clCompra(cl)); // combos (casadinho) entram na compra como as partes
         aplicarEntregues(L);
         ultima = L;
         ultimaCl = cl;
@@ -4181,7 +4237,7 @@
                       Object.keys(AB)
                         .map(
                           (u) =>
-                            `<button class="chip" data-i="${d.idx}" data-u="${AB[u]}" data-n="${u}" data-p="${esc(d.produto)}">${u}</button>`,
+                            `<button class="chip" data-i="${d.idx}" data-u="${AB[u]}" data-n="${u}" data-p="${esc(d.produto)}">${NU(u)}</button>`,
                         )
                         .join("")
                     : "") +
@@ -4254,6 +4310,7 @@
               .join("") +
             "</div>";
         $("pend").innerHTML = h;
+        $("pend2").innerHTML = modoCli() === "precos" ? h : ""; // as mesmas dúvidas, na etapa 2
         const rl = L.rows.map((r) => ({ r, l: liq(r) })),
           fal = rl.filter((x) => x.l.f),
           cob = rl.filter((x) => !x.l.f);
@@ -4346,7 +4403,7 @@
                   )
                     .map(
                       (u) =>
-                        `<option${u === v.u ? " selected" : ""}>${u}</option>`,
+                        `<option value="${u}"${u === v.u ? " selected" : ""}>${NU(u)}</option>`,
                     )
                     .join(
                       "",
@@ -4756,7 +4813,7 @@
 
       // ---------- aba Medidas ----------
       $("mdU").innerHTML = Object.keys(AB)
-        .map((u) => `<option>${u}</option>`)
+        .map((u) => `<option value="${u}">${NU(u)}</option>`)
         .join("");
       $("apAdd").onclick = () => {
         const a = $("apA").value.trim().replace(/\s+/g, " ").toLowerCase(),
@@ -5111,7 +5168,7 @@
         render();
       });
       $("esU").innerHTML = Object.keys(AB)
-        .map((u) => `<option${u === "caixa" ? " selected" : ""}>${u}</option>`)
+        .map((u) => `<option value="${u}"${u === "caixa" ? " selected" : ""}>${NU(u)}</option>`)
         .join("");
       $("esAdd").onclick = () => {
         const raw = $("esP").value.trim().replace(/\s+/g, " ");
@@ -5791,7 +5848,7 @@
                           `<div class="br ${dif(x) === 0 ? "o" : "f"}" data-i="${i}"><div><span class="pn">${esc(x.p)}</span><span class="conta">Comprado ${fmt(x.q)} ${AB[x.u]}</span></div><div class="bc st">${sit(x)}</div><div class="bm">${c.auto ? `<label>Comprado de <input class="cfI" list="cpFl" placeholder="fornecedor" value="${esc(x.f || "")}"></label>` : ""}<label>Recebido <input class="ei rc" inputmode="decimal" value="${x.rec == null ? "" : String(x.rec).replace(".", ",")}" placeholder="0"> ${AB[x.u]}</label></div></div>`,
                       )
                       .join("") +
-                    `<div class="add"><input class="cfF" placeholder="Comprado de quem" value="${esc(c.f === "A informar" ? "" : c.f)}"><input class="cfN" placeholder="Conferido por (nome)" value="${esc(c.por || "")}"><input class="cfO" placeholder="Observação (opcional)" value="${esc(c.obs || "")}"></div><div class="bar2"><button data-a="fin" class="pri">Concluir conferência</button></div></div>`,
+                    `<div class="add"><input class="cfF" placeholder="Comprado de quem" value="${esc(c.f === "A informar" ? "" : c.f)}"><input class="cfN" placeholder="Conferido por (nome)" value="${esc(c.por || disco.get("ceasa-conferente") || "Lucas")}"><input class="cfO" placeholder="Observação (opcional)" value="${esc(c.obs || "")}"></div><div class="bar2"><button data-a="fin" class="pri">Concluir conferência</button></div></div>`,
                 )
                 .join("")
             : '<p class="vazio">Nenhuma compra esperando conferência.</p>') +
@@ -5842,7 +5899,7 @@
         lset(K.cp + "-c", $("cpC").value.trim() || quemEsta());
       let CPD = []; // itens da compra que está sendo montada
       $("cpU").innerHTML = Object.keys(AB)
-        .map((u) => `<option${u === "caixa" ? " selected" : ""}>${u}</option>`)
+        .map((u) => `<option value="${u}"${u === "caixa" ? " selected" : ""}>${NU(u)}</option>`)
         .join("");
       function fillFl() {
         const set = new Set();
@@ -6190,6 +6247,7 @@
           return;
         }
         c.por = k.querySelector(".cfN").value.trim();
+        if (c.por) disco.set("ceasa-conferente", c.por);
         c.obs = k.querySelector(".cfO").value.trim();
         c.f = k.querySelector(".cfF").value.trim() || c.f;
         salvarComp();
@@ -6207,6 +6265,7 @@
           return;
         }
         c.por = k.querySelector(".cfN").value.trim();
+        if (c.por) disco.set("ceasa-conferente", c.por);
         c.obs = k.querySelector(".cfO").value.trim();
         c.f = k.querySelector(".cfF").value.trim() || c.f;
         if (!c.por) {
