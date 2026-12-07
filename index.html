@@ -2651,6 +2651,7 @@
         l
           .replace(/\s+[-–—]+\s*$/, "")
           .replace(/(\p{L})[-–—]+(?=\s|$)/gu, "$1")
+          .replace(/(\p{L})[-–]+(?=\p{L})/gu, "$1 ") // couve-flor → couve flor (sem hífen)
           .replace(/(\D)\s*[:=]\s+(?=\d)/g, "$1 ")
           .replace(/\s+[-–—]+\s+(?=\d)/g, " ")
           .replace(/(\d)\s+[-–—]+\s+(?=\D)/g, "$1 ")
@@ -2669,6 +2670,7 @@
         s
           .normalize("NFD")
           .replace(/\p{M}/gu, "")
+          .replace(/(\p{L})[-–]+(?=\p{L})/gu, "$1 ") // nome com ou sem hífen é o mesmo produto
           .toLowerCase()
           .replace(/\s+/g, " ")
           .trim();
@@ -3256,9 +3258,10 @@
       const NU = (u) => UN_NOME[u] || u;
 
       // Produtos "combo": para o cliente aparecem como um item só (com preço próprio);
-      // para a compra e o estoque viram as partes. Ex.: 4 casadinho = 2 couve + 2 brócolis (bandeja).
+      // para a compra e o estoque viram as partes. Ex.: 1 casadinho = ½ couve-flor + ½ brócolis (bandeja),
+      // então 4 casadinho = 2 couve-flor + 2 brócolis.
       const COMBOS = {
-        casadinho: { un: "bandeja", partes: [{ p: "couve", f: 0.5 }, { p: "brócolis", f: 0.5 }] },
+        casadinho: { un: "bandeja", partes: [{ p: "couve flor", f: 0.5 }, { p: "brócolis", f: 0.5 }] },
       };
       function expandirItem(it) {
         const cb = COMBOS[sem(it.produto).trim()];
@@ -3776,8 +3779,8 @@
         }));
         rows.push({ h: "Total", r: brl(conta.total) });
         mkPdf(
-          "Naturalle",
-          `Pedido de ${c.nome} · ${new Date().toLocaleDateString("pt-BR")}`,
+          `Pedido de ${c.nome}`,
+          `Naturalle · ${new Date().toLocaleDateString("pt-BR")}`,
           cols,
           rows,
           "pedido-" + sem(c.nome).trim().replace(/[^a-z0-9]+/g, "-"),
@@ -5580,8 +5583,42 @@
           (w, c) => w + (c === "," || c === "." || c === " " ? 0.278 : 0.556),
           0,
         ) * z;
+      // logo em formato de imagem de PDF (lida uma vez da logo do topo do app)
+      let LOGO_PDF;
+      function logoPdf() {
+        if (LOGO_PDF !== undefined) return LOGO_PDF;
+        LOGO_PDF = null;
+        try {
+          const src = document.querySelector(".logo-img").src,
+            m = /^data:image\/jpeg;base64,(.+)$/.exec(src);
+          if (!m) return null;
+          const bin = atob(m[1]);
+          let w = 0,
+            h = 0,
+            comp = 3;
+          // tamanho da imagem: marcador SOF (FFC0/FFC1/FFC2) do JPEG
+          for (let i = 2; i < bin.length - 9; ) {
+            if (bin.charCodeAt(i) !== 0xff) break;
+            const mk = bin.charCodeAt(i + 1),
+              len = (bin.charCodeAt(i + 2) << 8) | bin.charCodeAt(i + 3);
+            if (mk >= 0xc0 && mk <= 0xc2) {
+              h = (bin.charCodeAt(i + 5) << 8) | bin.charCodeAt(i + 6);
+              w = (bin.charCodeAt(i + 7) << 8) | bin.charCodeAt(i + 8);
+              comp = bin.charCodeAt(i + 9);
+              break;
+            }
+            i += 2 + len;
+          }
+          if (!w || !h) return null;
+          let hex = "";
+          for (let i = 0; i < bin.length; i++) hex += ("0" + bin.charCodeAt(i).toString(16)).slice(-2);
+          LOGO_PDF = { w, h, cs: comp === 1 ? "/DeviceGray" : comp === 4 ? "/DeviceCMYK" : "/DeviceRGB", hex };
+        } catch (e) {}
+        return LOGO_PDF;
+      }
       function mkPdf(title, sub, cols, rows, fname, opts) {
         opts = opts || {};
+        const LG = logoPdf();
         const W = 595.28,
           H = 841.89,
           M = 42,
@@ -5624,10 +5661,17 @@
           let s = "",
             y = ys,
             k = 0;
-          if (pi === 0)
+          if (pi === 0) {
             s +=
               T(M, H - 54, 20, title, "F2", GR) +
               T(M, H - 72, 10, sub, "F1", "0.4 g");
+            if (LG) {
+              // logo no canto de cima, à direita (altura 40 pt)
+              const lh = 40,
+                lw = (LG.w / LG.h) * lh;
+              s += `q ${f2(lw)} 0 0 ${f2(lh)} ${f2(W - M - lw)} ${f2(H - 34 - lh)} cm /Lg Do Q\n`;
+            }
+          }
           for (const c of cols)
             if (c.h) s += T(c.x, ys + 6, 9, c.h, "F2", "0.4 g", c.r);
           s += `0.75 G 0.8 w ${f2(M)} ${f2(ys + 2)} m ${f2(W - M)} ${f2(ys + 2)} l S\n`;
@@ -5695,9 +5739,12 @@
           "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>";
         streams.forEach((s, i) => {
           o[5 + 2 * i] =
-            `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f2(W)} ${f2(H)}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${6 + 2 * i} 0 R >>`;
+            `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f2(W)} ${f2(H)}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>${LG ? ` /XObject << /Lg ${5 + 2 * streams.length} 0 R >>` : ""} >> /Contents ${6 + 2 * i} 0 R >>`;
           o[6 + 2 * i] = `<< /Length ${s.length} >>\nstream\n${s}endstream`;
         });
+        if (LG)
+          o[5 + 2 * streams.length] =
+            `<< /Type /XObject /Subtype /Image /Width ${LG.w} /Height ${LG.h} /ColorSpace ${LG.cs} /BitsPerComponent 8 /Filter [/ASCIIHexDecode /DCTDecode] /Length ${LG.hex.length + 1} >>\nstream\n${LG.hex}>\nendstream`;
         let out = "%PDF-1.4\n";
         const off = [];
         for (let i = 1; i < o.length; i++) {
