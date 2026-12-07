@@ -1402,6 +1402,16 @@
       #pend2:empty {
         display: none;
       }
+      .feitos {
+        margin-top: 16px;
+        padding-top: 12px;
+        border-top: 2px dashed var(--line);
+      }
+      .feitos h3 {
+        margin: 0 0 10px;
+        font-size: 15px;
+        color: var(--mut);
+      }
 </style>
   </head>
   <body>
@@ -2281,6 +2291,10 @@
             <div id="pend2"></div>
             <div id="pendCli"></div>
             <div id="cli" class="grid"></div>
+            <div id="cliFeitosBox" class="feitos" hidden>
+              <h3>Já resolvidos (<span id="cliFeitosN">0</span>)</h3>
+              <div id="cliFeitos" class="grid"></div>
+            </div>
           </div>
           <div class="p-med card">
             <h2>Apelidos</h2>
@@ -3493,6 +3507,8 @@
         renderPendentes([...cl.values()].filter((c) => !confirmado(c.nome)));
         cl = new Map([...cl].filter(([, c]) => confirmado(c.nome)));
         if (!cl.size) {
+          $("cliFeitos").innerHTML = "";
+          $("cliFeitosBox").hidden = true;
           $("cli").innerHTML = '<p class="vazio">Nenhum cliente ainda.</p>';
           $("cliRes").textContent = "";
           return;
@@ -3509,7 +3525,8 @@
         if (modo === "entrega") ordem = ordem.filter((c) => !ent[cliK(c)]).concat(ordem.filter((c) => ent[cliK(c)]));
         let nPreco = 0,
           nCanc = 0;
-        $("cli").innerHTML = ordem
+        // cada cartão: {feito, html}. Na etapa 5, os resolvidos vão para o quadro de baixo
+        const cartoes = ordem
           .map((c) => {
             const k = cliK(c),
               conta = contaCli(c),
@@ -3562,7 +3579,16 @@
               `</div></div>`
             );
           })
-          .join("");
+          .map((html, i) => ({ html, feito: !!ent[cliK(ordem[i])] }));
+        const separar = modo === "entrega";
+        $("cli").innerHTML = cartoes
+          .filter((x) => !separar || !x.feito)
+          .map((x) => x.html)
+          .join("") || (separar ? '<p class="vazio">Todos os clientes foram resolvidos. Agora é só Consolidar.</p>' : "");
+        const feitos = separar ? cartoes.filter((x) => x.feito) : [];
+        $("cliFeitos").innerHTML = feitos.map((x) => x.html).join("");
+        $("cliFeitosBox").hidden = !feitos.length;
+        $("cliFeitosN").textContent = feitos.length;
         $("cliRes").textContent =
           (modo === "precos"
             ? `Com todos os preços: ${nPreco} de ${cl.size}`
@@ -3572,7 +3598,7 @@
       }
 
       // ---------- ações nos cartões ----------
-      $("cli").addEventListener("click", (e) => {
+      const cliqueCartao = (e) => {
         const b = e.target.closest("button[data-a]");
         if (!b) return;
         const k = b.closest(".cli").dataset.c,
@@ -3585,7 +3611,9 @@
         else if (a === "pdfc") pdfCliente(c);
         else if (a === "prec") abrirPrecos(c, "precos");
         else if (a === "entg") abrirPrecos(c, "entrega");
-      });
+      };
+      $("cli").addEventListener("click", cliqueCartao);
+      $("cliFeitos").addEventListener("click", cliqueCartao);
       $("romaneio").onclick = () => pdfRomaneio();
       $("listaEnt").onclick = () => pdfListaEntregas();
       $("cliFechar").onclick = () => $("cons").click(); // "Fechar lista" = Consolidar
@@ -4034,6 +4062,8 @@
           toast(`${alvo}: confirmado`);
         } else confNovo.set(k, alvo);
         render();
+        // confirmou o último cliente do pedido: já salva e o pedido desce para a lista
+        if (!naLista && $("novo").value.trim() && !faltaConfirmar()) $("salvar").click();
       }
       $("confCli").addEventListener("click", (e) => acaoConf(e, false));
       $("confCli").addEventListener("change", (e) => acaoConf(e, false));
