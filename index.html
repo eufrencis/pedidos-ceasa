@@ -1412,6 +1412,15 @@
         font-size: 15px;
         color: var(--mut);
       }
+      .sv .svA {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        flex-shrink: 0;
+      }
+      .sv > div:first-child {
+        min-width: 0;
+      }
 </style>
   </head>
   <body>
@@ -3569,12 +3578,16 @@
             );
           })
           .map((html, i) => ({ html, feito: !!ent[cliK(ordem[i])] }));
-        const separar = modo === "entrega";
-        $("cli").innerHTML = cartoes
-          .filter((x) => !separar || !x.feito)
-          .map((x) => x.html)
-          .join("") || (separar ? '<p class="vazio">Todos os clientes foram resolvidos. Agora é só Consolidar.</p>' : "");
-        const feitos = separar ? cartoes.filter((x) => x.feito) : [];
+        // etapas 2 e 5: os já resolvidos (entregue / não entregue) vão para o quadro de baixo
+        $("cli").innerHTML =
+          cartoes
+            .filter((x) => !x.feito)
+            .map((x) => x.html)
+            .join("") ||
+          (modo === "entrega"
+            ? '<p class="vazio">Todos os clientes foram resolvidos. Agora é só Consolidar.</p>'
+            : '<p class="vazio">Todos os clientes já foram resolvidos.</p>');
+        const feitos = cartoes.filter((x) => x.feito);
         $("cliFeitos").innerHTML = feitos.map((x) => x.html).join("");
         $("cliFeitosBox").hidden = !feitos.length;
         $("cliFeitosN").textContent = feitos.length;
@@ -4417,7 +4430,7 @@
           ? un
               .map(
                 ([k, v]) =>
-                  `<div class="sv"><div><b class="pn">${esc(v.n)}</b></div><div><select data-k="${esc(k)}" aria-label="Unidade de ${esc(v.n)}">${Object.keys(
+                  `<div class="sv"><div><b class="pn">${esc(v.n)}</b></div><div class="svA"><select data-k="${esc(k)}" aria-label="Unidade de ${esc(v.n)}">${Object.keys(
                     AB,
                   )
                     .map(
