@@ -1421,6 +1421,15 @@
       .sv > div:first-child {
         min-width: 0;
       }
+      .cfIa {
+        margin: 6px 0;
+        padding: 6px 8px;
+        border-radius: 8px;
+        background: rgba(120, 200, 140, 0.12);
+      }
+      .cfIa button {
+        margin-left: 6px;
+      }
 </style>
   </head>
   <body>
@@ -1908,6 +1917,12 @@
           enviarTudo,
           entregarArquivo,
           buscar,
+          // IA: pede sugestões para as linhas com dúvida (o servidor guarda a chave e confere tudo)
+          async sugerir(pedido) {
+            const r = await rodar("sugerir", token, pedido);
+            if (r && r.token) this.token = r.token;
+            return r;
+          },
           // usados pelo "armazem"
           ler: (k) => (Object.hasOwn(dados, k) ? dados[k] : null),
           gravar: (k, v) => {
@@ -2786,6 +2801,22 @@
         else {
           const j = tk.findIndex((w) => get(UN, sem(w)));
           if (tk.length > 1 && j > 0) un = get(UN, sem(tk.splice(j, 1)[0]));
+        }
+        // "12 abobrinha itália ou menina": o cliente aceita qualquer uma. Quem escolhe é a pessoa (botões na dúvida).
+        const jOu = tk.findIndex((w, j) => j > 0 && j < tk.length - 1 && sem(w) === "ou");
+        if (jOu > 0) {
+          const esq = tk.slice(0, jOu),
+            dir = tk.slice(jOu + 1),
+            // "itália ou menina" → a segunda opção herda o começo da primeira: "abobrinha menina"
+            dirCompleto = dir.length < esq.length ? esq.slice(0, esq.length - dir.length).concat(dir) : dir;
+          duv.push({
+            cliente: c.nome,
+            linha: l,
+            idx,
+            motivo: "o cliente deu duas opções: escolha uma",
+            ou: { a: nome(esq), b: nome(dirCompleto), k: dir.length, n: Math.min(dir.length, esq.length) },
+          });
+          return;
         }
         const prod = nome(tk),
           ap = uniP(prod),
@@ -4004,6 +4035,7 @@
         return (
           `<div class="cf" data-k="${k}" data-msg="${msg}"><div class="cfTop"><span class="mut">Na mensagem: ${msg}</span><span class="selo sem">cliente novo</span></div>` +
           `<input class="cfNome" value="${msg}" aria-label="Nome do cliente para cadastrar"><div class="mut cfIt">${esc(resumoItens(c))}</div>` +
+          iaDicaCliente(c) + // sugestão da IA (se houver): "Parece ser Jade - ECONOMIA"
           `<div class="cfAc"><button data-a="cad" class="pri">Cadastrar e confirmar</button>${sel}</div></div>`
         );
       }
@@ -4182,6 +4214,204 @@
         if (mover(en)) lset(K.ent, JSON.stringify(en));
       }
 
+      // =====================================================================
+      // IA: sugestões para as dúvidas
+      //  - produto escrito errado/abreviado ("abobra") → sugere o nome certo e salva como apelido
+      //  - linha que é nome de cliente ("Jade - LEILIANE ... FINAL 39") → sugere cadastrar o cliente
+      //  - cliente escrito diferente ("jade economia") → sugere o cliente do Cadastro
+      // Regras: a IA só SUGERE; só o dono aceita; quantidade nunca muda; se a IA falhar, tudo fica como antes.
+      // Quem pede as sugestões é o celular do dono; as respostas ficam guardadas (e sincronizadas) em K.ia,
+      // então a mesma linha nunca é perguntada duas vezes e os outros celulares veem as mesmas sugestões.
+      // =====================================================================
+      K.ia = "pedidos-ceasa-ia"; // {id: {tipo, produto?, cliente?, t, em, rej?, feito?}}
+      const IA_MAX = 400, // respostas guardadas (as mais antigas saem)
+        IA_LOTE = 30, // linhas por chamada
+        IA_MIN_CATALOGO = 15; // com poucos produtos conhecidos a IA não tem com o que comparar
+      const iaLer = () => lj(K.ia, {});
+      function iaGravar(o) {
+        const ks = Object.keys(o);
+        if (ks.length > IA_MAX)
+          ks.sort((a, b) => (o[a].em || 0) - (o[b].em || 0))
+            .slice(0, ks.length - IA_MAX)
+            .forEach((k) => delete o[k]);
+        lset(K.ia, JSON.stringify(o));
+      }
+      const ehDono = () => typeof Nuvem !== "undefined" && !!Nuvem.usuario && Nuvem.usuario.perfil === "dono";
+
+      // produtos que o app já conhece: estoque (tudo que já foi consolidado), caixas, medidas e apelidos
+      function iaProdutos() {
+        const s = new Map(),
+          add = (n) => {
+            n = String(n || "").trim();
+            const k = sem(n).trim();
+            if (n && !s.has(k)) s.set(k, n);
+          };
+        Object.values(ES).forEach((v) => add(v && v.n));
+        Object.values(CXU).forEach((v) => add(v && v.n));
+        Object.values(UNI).forEach((v) => add(v && v.n));
+        Object.values(APE).forEach((v) => add(v && v.p));
+        return s;
+      }
+
+      // o que vale perguntar agora (só o que o app não resolve sozinho)
+      function iaCandidatos(cl, duv) {
+        const cat = iaProdutos(),
+          out = new Map();
+        if (cat.size < IA_MIN_CATALOGO) return [];
+        // linhas com dúvida (unidade faltando, linha não entendida…): a linha inteira, pode ser produto ou cliente
+        for (const d of duv) {
+          if (d.ou) continue; // "X ou Y" o app já resolve com botões
+          const conhecido = d.produto && cat.has(sem(d.produto).trim());
+          if (conhecido) continue; // "3 abobrinha" sem unidade: a IA não sabe a unidade
+          out.set("l|" + sem(d.linha).trim(), { id: "l|" + sem(d.linha).trim(), t: d.linha, prod: d.produto || "", cli: d.cliente });
+        }
+        // produtos que o app nunca viu
+        for (const c of cl.values())
+          for (const it of c.itens) {
+            const k = sem(it.produto).trim();
+            if (!k || cat.has(k)) continue;
+            const id = "p|" + k;
+            if (!out.has(id)) out.set(id, { id, t: it.produto, prod: it.produto, cli: c.nome });
+          }
+        // clientes que não estão no Cadastro (só ajuda a achar o nome certo)
+        if (nomesCadastro().length)
+          for (const c of cl.values())
+            if (!confirmado(c.nome)) {
+              const id = "c|" + nomeK(c.nome);
+              out.set(id, { id, t: c.nome, cli: c.nome });
+            }
+        return [...out.values()];
+      }
+
+      let iaPedindo = false,
+        iaEspera = 0, // não tenta de novo antes disso (limite, rede, IA ocupada)
+        iaParada = "", // sem_chave / credito / chave: parada até recarregar o app
+        iaTimer = 0,
+        iaCands = [];
+      function iaAgendar(cl, duv) {
+        iaCands = iaCandidatos(cl, duv);
+        if (!ehDono() || iaParada || !Nuvem.sugerir) return;
+        clearTimeout(iaTimer);
+        iaTimer = setTimeout(iaPedir, 1500);
+      }
+      async function iaPedir() {
+        if (iaPedindo || iaParada || Date.now() < iaEspera || !navigator.onLine) return;
+        const guardado = iaLer(),
+          novos = iaCands.filter((x) => !guardado[x.id]).slice(0, IA_LOTE);
+        if (!novos.length) return;
+        iaPedindo = true;
+        try {
+          const r = await Nuvem.sugerir({
+            linhas: novos.map((x) => ({ id: x.id, t: x.t })),
+            produtos: [...iaProdutos().values()],
+            clientes: nomesCadastro(),
+          });
+          if (!r || !r.ok) {
+            const m = (r && r.motivo) || "erro";
+            if (m === "sem_chave") iaParada = m; // IA não configurada: segue sem ela, em silêncio
+            else if (m === "credito" || m === "chave") {
+              iaParada = m;
+              toast(m === "credito" ? "Sugestões da IA pausadas: o crédito acabou" : "Sugestões da IA pausadas: chave da IA com problema");
+              render();
+            } else iaEspera = Date.now() + 5 * 60e3;
+            return;
+          }
+          const g = iaLer(),
+            em = Date.now();
+          for (const x of novos) g[x.id] = { ...((r.r && r.r[x.id]) || { tipo: "nao_sei" }), t: x.t, em };
+          iaGravar(g);
+          render();
+        } catch (e) {
+          iaEspera = Date.now() + 5 * 60e3; // sem internet ou servidor fora: tenta depois
+        } finally {
+          iaPedindo = false;
+        }
+      }
+
+      // quadro "Sugestões da IA" (etapas 1 e 2, junto das dúvidas)
+      function iaHtml() {
+        const g = iaLer(),
+          dono = ehDono(),
+          itens = [];
+        for (const x of iaCands) {
+          const s = g[x.id];
+          if (!s || s.rej || s.feito) continue;
+          const quem = x.cli ? `<b>${esc(x.cli)}</b>: ` : "";
+          if (s.tipo === "produto" && x.prod && sem(x.prod).trim() !== sem(s.produto).trim())
+            itens.push(
+              `<p>${quem}“${esc(x.prod)}” parece ser <b>${esc(s.produto)}</b>.` +
+                (dono
+                  ? `<br><button class="chip" data-ia="ape" data-id="${esc(x.id)}">Sim, salvar apelido</button><button class="chip" data-ia="nao" data-id="${esc(x.id)}">Não</button>`
+                  : ` <span class="mut" style="color:inherit">(o dono confirma)</span>`) +
+                `</p>`,
+            );
+          else if (s.tipo === "cliente" && x.id.startsWith("l|"))
+            itens.push(
+              `<p>“${esc(x.t)}” parece <b>nome de cliente</b>, não produto.` +
+                (dono
+                  ? `<br><button class="chip" data-ia="cli" data-id="${esc(x.id)}">Sim, cadastrar cliente</button><button class="chip" data-ia="nao" data-id="${esc(x.id)}">Não</button>`
+                  : ` <span class="mut" style="color:inherit">(o dono confirma)</span>`) +
+                `</p>`,
+            );
+        }
+        const aviso =
+          iaParada === "credito"
+            ? '<p class="mut" style="color:inherit">Sugestões da IA pausadas: o crédito acabou.</p>'
+            : iaParada === "chave"
+              ? '<p class="mut" style="color:inherit">Sugestões da IA pausadas: a chave da IA não está funcionando.</p>'
+              : "";
+        if (!itens.length && !aviso) return "";
+        return `<div class="box w ia"><h3>💡 Sugestões da IA${itens.length ? " (" + itens.length + ")" : ""}</h3>${aviso}${itens.join("")}</div>`;
+      }
+
+      // dica da IA no cartão de "cliente novo" (Confirmar clientes)
+      function iaDicaCliente(c) {
+        const s = iaLer()["c|" + nomeK(c.nome)];
+        if (!s || s.rej || s.tipo !== "cadastrado" || !cliPorNome(s.cliente)) return "";
+        return (
+          `<div class="cfIa">💡 Parece ser <b>${esc(s.cliente)}</b>` +
+          (ehDono()
+            ? ` <button data-a="conf" data-nome="${esc(s.cliente)}">Sim, é esse</button>`
+            : ` <span class="mut">(o dono confirma)</span>`) +
+          `</div>`
+        );
+      }
+
+      function acaoIa(b) {
+        if (!ehDono()) {
+          toast("Só o dono aceita as sugestões da IA");
+          return;
+        }
+        const g = iaLer(),
+          s = g[b.dataset.id],
+          x = iaCands.find((y) => y.id === b.dataset.id);
+        if (!s) return;
+        if (b.dataset.ia === "nao") {
+          s.rej = true;
+          iaGravar(g);
+          render();
+          toast("Ok, sugestão descartada");
+          return;
+        }
+        if (b.dataset.ia === "ape" && x && x.prod) {
+          const a = x.prod.trim().replace(/\s+/g, " ").toLowerCase();
+          APE[sem(a)] = { a, p: s.produto };
+          salvarMed();
+          s.feito = true;
+          iaGravar(g);
+          render();
+          toast(`Apelido salvo: ${a} → ${s.produto}`);
+          return;
+        }
+        if (b.dataset.ia === "cli") {
+          const n = cadastrar(x ? x.t : s.t);
+          s.feito = true;
+          iaGravar(g);
+          render();
+          toast(`Cliente cadastrado: ${n}`);
+        }
+      }
+
       function toast(m) {
         const t = $("toast");
         t.textContent = m;
@@ -4254,6 +4484,7 @@
         ultima = L;
         ultimaCl = cl;
         ultimaDuv = duv;
+        iaAgendar(cl, duv); // pede sugestões à IA (só no celular do dono, só o que é novo)
         const caixas = L.rows.reduce((s, r) => s + (r.tab && bigU(r.p) !== "kg" ? liq(r).sug : 0), 0),
           pend = duv.length + L.pend.length,
           av = nomesParecidos(cl),
@@ -4276,6 +4507,15 @@
               .map(
                 (d) =>
                   `<p><b>${esc(d.cliente)}</b>: "${esc(d.linha)}" — ${esc(d.motivo)}` +
+                  (d.ou
+                    ? "<br>" +
+                      [["a", d.ou.a], ["b", d.ou.b]]
+                        .map(
+                          ([x, p]) =>
+                            `<button class="chip" data-ou="${x}" data-oi="${d.idx}" data-k="${d.ou.k}" data-n="${d.ou.n}">${esc(p)}</button>`,
+                        )
+                        .join("")
+                    : "") +
                   (d.falta
                     ? "<br>" +
                       Object.keys(AB)
@@ -4289,6 +4529,7 @@
               )
               .join("") +
             "</div>";
+        h += iaHtml();
         if (L.pend.length) {
           const GS = ["caixa", "kg", "saco"],
             BS = ["bandeja", "unidade", "kg", "saco"],
@@ -4754,7 +4995,44 @@
           "pedidos",
         );
       };
+      // troca a linha i do texto (caixa da lista ou caixa do pedido novo) pelo resultado de f(linha)
+      function mudarLinha(i, f) {
+        const la = linhas($("txt").value),
+          lb = linhas($("novo").value);
+        if (i < la.length) {
+          la[i] = f(la[i]);
+          $("txt").value = la.join("\n");
+        } else {
+          const j = i - la.length;
+          if (j >= lb.length) return false;
+          lb[j] = f(lb[j]);
+          $("novo").value = lb.join("\n");
+        }
+        return true;
+      }
       $("pend").addEventListener("click", (e) => {
+        const bIa = e.target.closest("button[data-ia]");
+        if (bIa) {
+          acaoIa(bIa);
+          return;
+        }
+        const ou = e.target.closest("button[data-ou]");
+        if (ou) {
+          // "abobrinha itália ou menina": a = tira "ou menina"; b = tira "itália ou"
+          const k = +ou.dataset.k,
+            n = +ou.dataset.n;
+          mudarLinha(+ou.dataset.oi, (l) => {
+            const w = l.trim().split(/\s+/),
+              j = w.findIndex((x, i) => i > 0 && i < w.length - 1 && sem(x) === "ou");
+            if (j < 0) return l;
+            if (ou.dataset.ou === "a") w.splice(j, 1 + k);
+            else w.splice(j - n, n + 1);
+            return w.join(" ");
+          });
+          render();
+          toast("Escolhido: " + ou.textContent);
+          return;
+        }
         const cj = e.target.closest("button[data-cj]"),
           cs = e.target.closest("button[data-cs]");
         if (cj) {
