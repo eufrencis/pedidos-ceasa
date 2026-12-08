@@ -4266,7 +4266,9 @@
           if (d.ou) continue; // "X ou Y" o app já resolve com botões
           const conhecido = d.produto && (cat.has(sem(d.produto).trim()) || doSistema.has(sem(d.produto).trim()));
           if (conhecido) continue; // "3 abobrinha" sem unidade: a IA não sabe a unidade
-          out.set("l|" + sem(d.linha).trim(), { id: "l|" + sem(d.linha).trim(), t: d.linha, prod: d.produto || "", cli: d.cliente });
+          // vai a linha como o cliente escreveu (não a versão "virada" pelo app, que põe o número na frente)
+          const orig = linhaOriginal(d.idx) || d.linha;
+          out.set("l|" + sem(orig).trim(), { id: "l|" + sem(orig).trim(), t: orig, prod: d.produto || "", cli: d.cliente });
         }
         // produtos que o app nunca viu
         for (const c of cl.values())
@@ -4416,6 +4418,12 @@
       }
 
 
+      // linha i do texto (lista + pedido novo), limpa como o leitor limpa (sem *, sem marcas invisíveis)
+      function linhaOriginal(i) {
+        const l = lin()[i];
+        return l == null ? "" : sepLimpo(String(l).replace(/\u200e/g, "").replace(/\*/g, "").trim());
+      }
+
       function toast(m) {
         const t = $("toast");
         t.textContent = m;
@@ -4527,7 +4535,9 @@
                           (u) =>
                             `<button class="chip" data-i="${d.idx}" data-u="${AB[u]}" data-n="${u}" data-p="${esc(d.produto)}">${NU(u)}</button>`,
                         )
-                        .join("")
+                        .join("") +
+                      // nome de cliente que o app leu como item ("Jade - LEILIANE ... FINAL 39"): cadastra e vira cliente
+                      `<button class="chip cliB" data-cli="${d.idx}">É nome de cliente</button>`
                     : "") +
                   "</p>",
               )
@@ -5015,6 +5025,19 @@
         return true;
       }
       $("pend").addEventListener("click", (e) => {
+        const bCli = e.target.closest("button[data-cli]");
+        if (bCli) {
+          if (!pode("editar", "clientes")) {
+            toast("Você não tem permissão para cadastrar clientes");
+            return;
+          }
+          const n = linhaOriginal(+bCli.dataset.cli);
+          if (!n) return;
+          cadastrar(n); // nome do Cadastro nunca vira item: a linha passa a ser cliente
+          render();
+          toast("Cliente cadastrado: " + n);
+          return;
+        }
         const bIa = e.target.closest("button[data-ia]");
         if (bIa) {
           acaoIa(bIa);
