@@ -2838,6 +2838,12 @@
           cl = new Map(),
           duv = [];
         let at = null;
+        // nomes do Cadastro de clientes: uma linha igual a um deles é sempre cabeçalho de cliente,
+        // mesmo terminando em número (senão "... FINAL 39" vira "39 de um produto")
+        let cadNomes = new Set();
+        try {
+          cadNomes = new Set(Object.values(cadastro()).map((x) => sem(x.nome).trim()));
+        } catch (e) {} // cadastro ainda não carregado (início da página): segue sem ele
         const nextItem = (i) => {
           for (let j = i + 1; j < ls.length; j++) {
             let n = ls[j].replace(/\u200e/g, "").trim();
@@ -2858,6 +2864,12 @@
           }
           l = sepLimpo(l.replace(/\*/g, "").trim());
           if (!l || SKIP.test(l)) return;
+          if (cadNomes.has(sem(l).trim())) {
+            const k = sem(l).trim();
+            if (!cl.has(k)) cl.set(k, { nome: l, itens: [], obs: [] });
+            at = cl.get(k);
+            return;
+          }
           const l2 = at && !QTD.test(l) ? inv(l) : l;
           if (l2 !== l) item(at, l2, i, duv);
           else if (QTD.test(l)) {
