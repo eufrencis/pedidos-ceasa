@@ -4220,6 +4220,7 @@
       //  - linha que é nome de cliente ("Jade - LEILIANE ... FINAL 39") → sugere cadastrar o cliente
       //  - cliente escrito diferente ("jade economia") → sugere o cliente do Cadastro
       // Regras: a IA só SUGERE; só o dono aceita; quantidade nunca muda; se a IA falhar, tudo fica como antes.
+      // O sistema vem primeiro: a IA só recebe o que ele não resolve (sem par em "É o mesmo produto?").
       // Quem pede as sugestões é o celular do dono; as respostas ficam guardadas (e sincronizadas) em K.ia,
       // então a mesma linha nunca é perguntada duas vezes e os outros celulares veem as mesmas sugestões.
       // =====================================================================
@@ -4256,12 +4257,14 @@
       // o que vale perguntar agora (só o que o app não resolve sozinho)
       function iaCandidatos(cl, duv) {
         const cat = iaProdutos(),
-          out = new Map();
+          out = new Map(),
+          // o sistema vem primeiro: produto que já tem pergunta em "É o mesmo produto?" não vai para a IA
+          doSistema = new Set(parecidos(cl).flat().map((n) => sem(n).trim()));
         if (cat.size < IA_MIN_CATALOGO) return [];
         // linhas com dúvida (unidade faltando, linha não entendida…): a linha inteira, pode ser produto ou cliente
         for (const d of duv) {
           if (d.ou) continue; // "X ou Y" o app já resolve com botões
-          const conhecido = d.produto && cat.has(sem(d.produto).trim());
+          const conhecido = d.produto && (cat.has(sem(d.produto).trim()) || doSistema.has(sem(d.produto).trim()));
           if (conhecido) continue; // "3 abobrinha" sem unidade: a IA não sabe a unidade
           out.set("l|" + sem(d.linha).trim(), { id: "l|" + sem(d.linha).trim(), t: d.linha, prod: d.produto || "", cli: d.cliente });
         }
@@ -4269,7 +4272,7 @@
         for (const c of cl.values())
           for (const it of c.itens) {
             const k = sem(it.produto).trim();
-            if (!k || cat.has(k)) continue;
+            if (!k || cat.has(k) || doSistema.has(k)) continue;
             const id = "p|" + k;
             if (!out.has(id)) out.set(id, { id, t: it.produto, prod: it.produto, cli: c.nome });
           }
@@ -4411,6 +4414,7 @@
           toast(`Cliente cadastrado: ${n}`);
         }
       }
+
 
       function toast(m) {
         const t = $("toast");
