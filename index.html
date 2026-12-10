@@ -2413,7 +2413,7 @@
               <div id="est" class="estg"></div>
               <div class="estacts">
                 <button id="esZero">Zerar todo o estoque</button
-                ><button id="esDel" class="perigo" hidden>
+                ><button id="esDel" class="perigo">
                   Excluir todo o estoque
                 </button>
               </div>
@@ -5268,6 +5268,7 @@
         cont: "Contagem",
         pedido: "Pedido",
         entrega: "Entrega",
+        corr: "Correção de conferência",
       };
       const tabR = (n, u) => {
         const r = rend(n);
@@ -6251,7 +6252,7 @@
                 .slice(0, LIM.cf)
                 .map((c) => {
                   const dv = c.its.filter((x) => dif(x));
-                  return `<div class="sv"><label class="chk" style="align-self:flex-start;padding-top:3px"><input type="checkbox" class="pk" data-id="${c.id}"${SEL.has(c.id) ? " checked" : ""} aria-label="Marcar para o PDF"></label><div style="flex:1"><b>${esc(cap(c.f))}</b> <span class="mut">· conferida por ${esc(cap(c.por) || "-")} · ${dtf(c.tc || c.t)}</span><div>${dv.length ? dv.map((x) => `<span class="wn">${esc(x.p)}: ${(dif(x) < 0 ? "faltou " : "sobrou ") + fmt(Math.abs(dif(x))) + " " + AB[x.u]}</span>`).join(" · ") : '<span class="ok">tudo certo ✓</span>'}${c.obs ? `<div class="mut">${esc(c.obs)}</div>` : ""}</div></div></div>`;
+                  return `<div class="sv"><label class="chk" style="align-self:flex-start;padding-top:3px"><input type="checkbox" class="pk" data-id="${c.id}"${SEL.has(c.id) ? " checked" : ""} aria-label="Marcar para o PDF"></label><div style="flex:1"><b>${esc(cap(c.f))}</b> <span class="mut">· conferida por ${esc(cap(c.por) || "-")} · ${dtf(c.tc || c.t)}</span><div>${dv.length ? dv.map((x) => `<span class="wn">${esc(x.p)}: ${(dif(x) < 0 ? "faltou " : "sobrou ") + fmt(Math.abs(dif(x))) + " " + AB[x.u]}</span>`).join(" · ") : '<span class="ok">tudo certo ✓</span>'}${c.obs ? `<div class="mut">${esc(c.obs)}</div>` : ""}</div><button data-cr="${c.id}" style="align-self:center">Corrigir</button></div></div>`;
                 })
                 .join("") +
               mais("cf", fim.length) +
@@ -6645,6 +6646,49 @@
         c.f = k.querySelector(".cfF").value.trim() || c.f;
         salvarComp();
       });
+      // "Corrigir": tira do estoque o que essa conferência colocou e devolve a compra para "Esperando conferência",
+      // com os números já preenchidos. A pessoa ajusta o que chegou e conclui de novo (aí o estoque entra certo).
+      $("cfL").addEventListener("click", (e) => {
+        const b = e.target.closest("button[data-cr]");
+        if (!b) return;
+        const c = COMP.find((x) => String(x.id) === b.dataset.cr);
+        if (!c || c.st === "ag") return;
+        if (!pode("editar", "compras")) {
+          toast("Você não tem permissão para mexer nas compras");
+          return;
+        }
+        if (
+          !confirm(
+            `Corrigir a conferência de ${cap(c.f)}?\n\nO que ela colocou no estoque sai, e ela volta para "Esperando conferência" com os números preenchidos. Ajuste o que chegou e toque em Concluir conferência de novo.`,
+          )
+        )
+          return;
+        for (const x of c.its)
+          if (x.rec > 0) {
+            // mesma conta da entrada (caixa -> bandeja/unidade nos produtos de tabela)
+            const r = rend(x.p);
+            let u = x.u,
+              q = x.rec;
+            if (r && (u === bigU(x.p) || u === baseTab(x.p))) {
+              if (u === bigU(x.p)) q *= r;
+              u = baseTab(x.p);
+            }
+            const k = sem(x.p) + "|" + u,
+              es = get(ES, k);
+            if (!es) continue;
+            const antes = es.q;
+            es.q = Math.max(0, r2(antes - q));
+            ES[k] = es;
+            mov(Date.now(), "corr", es, r2(es.q - antes), "conferência de " + cap(c.f) + " reaberta");
+          }
+        salvarEst();
+        c.st = "ag";
+        delete c.tc;
+        c.auto = false;
+        salvarComp();
+        render();
+        toast("Conferência reaberta: ajuste o que chegou e conclua de novo");
+      });
       $("cfL").addEventListener("click", (e) => {
         const b = e.target.closest("button[data-a]");
         if (!b) return;
@@ -6702,6 +6746,9 @@
         });
         c.st = "ok";
         c.tc = Date.now();
+        // a compra guarda o nome do dia em que foi criada; se depois surgiu um apelido (vargem -> vagem),
+        // o estoque recebe o nome certo e a compra passa a mostrar o nome certo
+        for (const x of c.its) x.p = nome(String(x.p).trim().split(/\s+/));
         for (const x of c.its)
             if (x.rec > 0) {
               // entra no estoque na mesma unidade da lista (caixa -> bandeja/unidade nos produtos de tabela)
