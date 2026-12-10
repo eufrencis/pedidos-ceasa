@@ -3877,7 +3877,6 @@
           const ent2 = modo === "entrega" && marca,
             sel = selDe(k);
           for (const ks of [...sel]) if (!(st.it.get(ks) || {}).falta) sel.delete(ks);
-          const nPend = [...st.it.values()].filter((y) => y.falta > 0).length;
           const html =
             `<div class="cli${st.feito ? " ok" : ""}" data-c="${esc(k)}">` +
             `<div class="cliTop"><h3>${esc(c.nome)}</h3>` +
@@ -3925,8 +3924,7 @@
                     ? `<button data-a="desent" title="Desfazer">Desfazer</button>`
                     : sel.size
                       ? `<button data-a="entSel" class="pri">Entregar selecionados (${sel.size})</button>` +
-                        (sel.size < nPend ? `<button data-a="selTodos">Selecionar todos</button>` : "") +
-                        `<button data-a="selLimpa">Limpar seleção</button><button data-a="canc">Não entregue</button>`
+                        `<button data-a="selLimpa">Limpar seleção</button>`
                       : `<button data-a="ent" class="pri">${st.mexeu ? "Entregar o que falta" : "Entregue"}</button><button data-a="canc">Não entregue</button>`
                   : "") +
                 (editaPreco ? `<button data-a="entg">Local</button>` : "") +
