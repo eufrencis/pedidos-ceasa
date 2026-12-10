@@ -1493,6 +1493,104 @@
           text-underline-offset: 3px;
         }
       }
+      /* Registrar compra: cada item em 2 linhas */
+      .cpIt {
+        padding: 8px 0;
+        border-top: 1px solid var(--line);
+      }
+      .cpL1 {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .cpN {
+        flex: 1;
+        min-width: 0;
+        font-weight: 600;
+      }
+      .cpL2 {
+        display: grid;
+        grid-template-columns: 70px 72px;
+        gap: 8px;
+        align-items: center;
+        margin: 6px 0 0 34px;
+      }
+      .cpL2.comP {
+        grid-template-columns: 64px 72px minmax(0, 150px);
+      }
+      .cpL2 input,
+      .cpL2 select {
+        width: 100%;
+        min-width: 0;
+      }
+      .cpL2 .cq2 {
+        text-align: right;
+      }
+      .cpPr {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        color: var(--mut);
+        min-width: 0;
+      }
+      .cpPr input {
+        text-align: right;
+      }
+      .cpSub {
+        white-space: nowrap;
+        text-align: right;
+        font-size: 14px;
+      }
+      .cpDica {
+        margin: 3px 0 0 34px;
+        font-size: 12px;
+        color: var(--mut);
+      }
+      .cpTot {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        border-top: 1px solid var(--line);
+        padding-top: 8px;
+        margin-top: 2px;
+      }
+      .cfBt {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      #pcDlg .pcR {
+        padding: 6px 0;
+        border-top: 1px solid var(--line);
+      }
+      #pcDlg .pcN {
+        font-weight: 600;
+      }
+      #pcDlg .pcL2 {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        margin-top: 4px;
+      }
+      #pcDlg .pcPr {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        color: var(--mut);
+      }
+      #pcDlg .pcPr input {
+        width: 110px;
+        text-align: right;
+      }
+      #pcDlg .pcTot {
+        display: flex;
+        justify-content: space-between;
+        border-top: 1px solid var(--line);
+        padding: 8px 0;
+      }
       #confCli:empty,
       #pendCli:empty {
         display: none;
@@ -4943,6 +5041,132 @@
         APE[sem(de)] = { a: de, p: para };
       }
 
+      // =====================================================================
+      // Preço de compra (só quem edita "precos", hoje o dono)
+      //   K.pcp  {compraId: {"produto|unidade": preço}}   preço pago em cada compra, na unidade comprada
+      //   K.pcm  {"produto|unidade": {v, d}}              último preço pago (para "Puxar últimos preços")
+      // O preço muda todo dia: nada vem preenchido sozinho; "Puxar últimos preços" só preenche os vazios.
+      // =====================================================================
+      K.pcp = "pedidos-ceasa-precos-compra";
+      K.pcm = "pedidos-ceasa-precos-compra-memoria";
+      const pcK = (p, u) => sem(p).trim() + "|" + u;
+      const podePC = () => pode("editar", "precos");
+      const pcLer = () => lj(K.pcp, {});
+      const pcMem = () => lj(K.pcm, {});
+      const pcNum = (s) => {
+        const v = lerPreco(String(s == null ? "" : s));
+        return v === null || isNaN(v) ? null : v;
+      };
+      const dm = (iso) => (iso ? iso.slice(8, 10) + "/" + iso.slice(5, 7) : "");
+      // grava os preços de uma compra: mapa {"produto|unidade": preço ou null (apaga)}
+      function pcGravar(id, mapa) {
+        const all = pcLer(),
+          m = pcMem(),
+          hoje = hojeISO(),
+          o = all[id] || {};
+        for (const [k, v] of Object.entries(mapa)) {
+          if (v === null || v === undefined || isNaN(v)) delete o[k];
+          else {
+            o[k] = v;
+            m[k] = { v, d: hoje };
+          }
+        }
+        if (Object.keys(o).length) all[id] = o;
+        else delete all[id];
+        lset(K.pcp, JSON.stringify(all));
+        lset(K.pcm, JSON.stringify(m));
+      }
+      // total pago numa compra (conferida: o que chegou; esperando: o que foi comprado) e quantos itens sem preço
+      function pcTotal(c) {
+        const o = pcLer()[c.id] || {};
+        let t = 0,
+          f = 0;
+        for (const x of c.its) {
+          const v = o[pcK(x.p, x.u)];
+          if (v === undefined) f++;
+          else t += (c.st !== "ag" && x.rec != null ? x.rec : x.q) * v;
+        }
+        return { t: Math.round(t * 100) / 100, f };
+      }
+      // dica em cinza: "último: R$ 105,00 / cx em 09/12"
+      function pcDica(p, u) {
+        const m = pcMem()[pcK(p, u)];
+        return m ? `último: ${brl(m.v)} / ${AB[u]} em ${dm(m.d)}` : "";
+      }
+
+      // ---------- janela "Preços da compra" (etapa 4: esperando conferência e conferidas) ----------
+      let pcId = null;
+      function dlgPC() {
+        let d = $("pcDlg");
+        if (d) return d;
+        d = document.createElement("dialog");
+        d.id = "pcDlg";
+        d.innerHTML =
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3 id="pcT" style="margin:0"></h3><button id="pcPux">Puxar últimos preços</button></div>' +
+          '<p class="mut" style="margin:4px 0 8px">Preço de hoje, na unidade em que comprou.</p>' +
+          '<div id="pcL"></div><div class="pcTot"><span>Total</span><b id="pcTt"></b></div>' +
+          '<div class="bar2"><button id="pcOk" class="pri">Salvar</button><button id="pcX">Cancelar</button></div>';
+        document.body.appendChild(d);
+        $("pcX").onclick = () => d.close();
+        $("pcPux").onclick = () => {
+          const m = pcMem();
+          d.querySelectorAll("input.pcv").forEach((i) => {
+            const r = m[i.dataset.k];
+            if (!i.value.trim() && r) i.value = String(r.v).replace(".", ",");
+          });
+          pcSoma();
+        };
+        $("pcL").addEventListener("input", pcSoma);
+        $("pcOk").onclick = () => {
+          const mapa = {};
+          d.querySelectorAll("input.pcv").forEach((i) => (mapa[i.dataset.k] = pcNum(i.value)));
+          pcGravar(pcId, mapa);
+          d.close();
+          render();
+          toast("Preços da compra salvos");
+        };
+        return d;
+      }
+      function pcSoma() {
+        let t = 0;
+        $("pcL").querySelectorAll(".pcR").forEach((r) => {
+          const v = pcNum(r.querySelector("input.pcv").value),
+            s = v === null ? null : Math.round(+r.dataset.q * v * 100) / 100;
+          r.querySelector(".pcS").textContent = s === null ? "—" : brl(s);
+          if (s !== null) t += s;
+        });
+        $("pcTt").textContent = brl(Math.round(t * 100) / 100);
+      }
+      function abrirPC(id) {
+        const c = COMP.find((x) => String(x.id) === String(id));
+        if (!c || !podePC()) return;
+        pcId = c.id;
+        const d = dlgPC(),
+          o = pcLer()[c.id] || {};
+        $("pcT").textContent = "Preços · " + cap(c.f);
+        $("pcL").innerHTML = c.its
+          .map((x) => {
+            const k = pcK(x.p, x.u),
+              q = c.st !== "ag" && x.rec != null ? x.rec : x.q,
+              v = o[k];
+            return (
+              `<div class="pcR" data-q="${q}"><div class="pcN">${esc(fmt(q) + " " + AB[x.u] + " " + x.p)}</div>` +
+              `<div class="pcL2"><span class="pcPr">R$ <input class="pcv" data-k="${esc(k)}" inputmode="decimal" placeholder="preço/${AB[x.u]}" value="${v === undefined ? "" : String(v).replace(".", ",")}"></span><b class="pcS"></b></div>` +
+              (pcDica(x.p, x.u) ? `<div class="cpDica">${esc(pcDica(x.p, x.u))}</div>` : "") +
+              `</div>`
+            );
+          })
+          .join("");
+        pcSoma();
+        d.showModal();
+      }
+      // "R$ 412,00" (todos com preço) ou "R$ 300,00 · falta 1 preço"
+      function pcResumo(c) {
+        const r = pcTotal(c);
+        if (r.f === c.its.length) return '<span class="semP">sem preço de compra</span>';
+        return `<b>${brl(r.t)}</b>` + (r.f ? ` <span class="semP">· falta ${r.f} preço${r.f > 1 ? "s" : ""}</span>` : "");
+      }
+
       function toast(m) {
         const t = $("toast");
         t.textContent = m;
@@ -6789,7 +7013,7 @@
               pen
                 .map(
                   (c) =>
-                    `<div class="cf" data-id="${c.id}"><div class="hd"><div><b>${esc(cap(c.f))}</b><div class="mut">Comprador: ${esc(cap(c.c) || "-")} · ${dtf(c.t)}</div></div><button data-a="all">Preencher tudo</button></div>` +
+                    `<div class="cf" data-id="${c.id}"><div class="hd"><div><b>${esc(cap(c.f))}</b><div class="mut">Comprador: ${esc(cap(c.c) || "-")} · ${dtf(c.t)}${podePC() ? " · " + pcResumo(c) : ""}</div></div><span class="cfBt">${podePC() ? `<button data-pcp="${c.id}">Preços</button>` : ""}<button data-a="all">Preencher tudo</button></span></div>` +
                     c.its
                       .map(
                         (x, i) =>
@@ -6806,7 +7030,7 @@
                 .slice(0, LIM.cf)
                 .map((c) => {
                   const dv = c.its.filter((x) => dif(x));
-                  return `<div class="sv"><label class="chk" style="align-self:flex-start;padding-top:3px"><input type="checkbox" class="pk" data-id="${c.id}"${SEL.has(c.id) ? " checked" : ""} aria-label="Marcar para o PDF"></label><div style="flex:1"><b>${esc(cap(c.f))}</b> <span class="mut">· conferida por ${esc(cap(c.por) || "-")} · ${dtf(c.tc || c.t)}</span><div>${dv.length ? dv.map((x) => `<span class="wn">${esc(x.p)}: ${(dif(x) < 0 ? "faltou " : "sobrou ") + fmt(Math.abs(dif(x))) + " " + AB[x.u]}</span>`).join(" · ") : '<span class="ok">tudo certo ✓</span>'}${c.obs ? `<div class="mut">${esc(c.obs)}</div>` : ""}</div><button data-cr="${c.id}" style="align-self:center">Corrigir</button></div></div>`;
+                  return `<div class="sv"><label class="chk" style="align-self:flex-start;padding-top:3px"><input type="checkbox" class="pk" data-id="${c.id}"${SEL.has(c.id) ? " checked" : ""} aria-label="Marcar para o PDF"></label><div style="flex:1"><b>${esc(cap(c.f))}</b> <span class="mut">· conferida por ${esc(cap(c.por) || "-")} · ${dtf(c.tc || c.t)}</span><div>${dv.length ? dv.map((x) => `<span class="wn">${esc(x.p)}: ${(dif(x) < 0 ? "faltou " : "sobrou ") + fmt(Math.abs(dif(x))) + " " + AB[x.u]}</span>`).join(" · ") : '<span class="ok">tudo certo ✓</span>'}${c.obs ? `<div class="mut">${esc(c.obs)}</div>` : ""}${podePC() ? `<div class="mut">${pcResumo(c)}</div>` : ""}</div><span class="cfBt" style="align-self:center">${podePC() ? `<button data-pcp="${c.id}">Preços</button>` : ""}<button data-cr="${c.id}">Corrigir</button></span></div></div>`;
                 })
                 .join("") +
               mais("cf", fim.length) +
@@ -6859,8 +7083,11 @@
       function updFech() {
         const n = CPD.filter((x) => x.sel).length;
         $("cpFr").style.display = CPD.length ? "" : "none";
+        const tf = podePC()
+          ? Math.round(CPD.filter((x) => x.sel).reduce((s, x) => s + (pcNum(x.pv) === null ? 0 : x.q * pcNum(x.pv)), 0) * 100) / 100
+          : 0;
         $("cpFech").textContent =
-          "Fechar este fornecedor" + (n ? " (" + n + ")" : "");
+          "Fechar este fornecedor" + (n ? " (" + n + ")" : "") + (tf ? " · " + brl(tf) : "");
         $("cpTodos").textContent =
           CPD.length && n === CPD.length ? "Desmarcar todos" : "Marcar todos";
       }
@@ -6870,21 +7097,57 @@
         $("cpD").innerHTML = CPD.length
           ? CPD.map(
               (x, i) =>
-                `<div class="sv"><label class="chk"><input type="checkbox" class="ck" data-i="${i}"${x.sel ? " checked" : ""} aria-label="Marcar ${esc(x.p)} para este fornecedor"></label><div><input class="cq2" data-i="${i}" inputmode="decimal" value="${String(x.q).replace(".", ",")}" style="width:72px" aria-label="Quantidade comprada de ${esc(x.p)}"> <select class="cu" data-i="${i}" aria-label="Unidade de ${esc(x.p)}">${Object.keys(AB).map((u) => `<option value="${u}"${u === x.u ? " selected" : ""}>${AB[u]}</option>`).join("")}</select> <span style="flex:1;min-width:0;font-weight:600">${esc(x.p)}</span></div><button class="xx" data-i="${i}" aria-label="Tirar item">✕</button></div>`,
-            ).join("")
+                `<div class="cpIt"><div class="cpL1"><label class="chk"><input type="checkbox" class="ck" data-i="${i}"${x.sel ? " checked" : ""} aria-label="Marcar ${esc(x.p)} para este fornecedor"></label><span class="cpN">${esc(x.p)}</span>${podePC() ? `<b class="cpSub" data-i="${i}"></b>` : ""}<button class="xx" data-i="${i}" aria-label="Tirar item">✕</button></div>` +
+                `<div class="cpL2${podePC() ? " comP" : ""}"><input class="cq2" data-i="${i}" inputmode="decimal" value="${String(x.q).replace(".", ",")}" aria-label="Quantidade comprada de ${esc(x.p)}"><select class="cu" data-i="${i}" aria-label="Unidade de ${esc(x.p)}">${Object.keys(AB).map((u) => `<option value="${u}"${u === x.u ? " selected" : ""}>${AB[u]}</option>`).join("")}</select>` +
+                (podePC() ? `<span class="cpPr">R$<input class="cpv" data-i="${i}" inputmode="decimal" placeholder="preço/${AB[x.u]}" value="${esc(x.pv || "")}" aria-label="Preço de ${esc(x.p)} por ${AB[x.u]}"></span>` : "") +
+                `</div>` +
+                (x.ja ? `<div class="cpDica">${esc(x.ja)}</div>` : "") +
+                (podePC() && pcDica(x.p, x.u) ? `<div class="cpDica">${esc(pcDica(x.p, x.u))}</div>` : "") +
+                `</div>`,
+            ).join("") +
+            (podePC() ? `<div class="cpTot"><button id="cpPux">Puxar últimos preços</button><span>Total marcados <b id="cpTt"></b></span></div>` : "")
           : '<p class="mut">Nenhum item na compra. Toque em <b>Iniciar compra</b> na aba Totais para trazer o que falta, ou adicione um item abaixo.</p>';
         if (!CPD.length) $("cpAddD").open = true;
+        cpSomar();
+      }
+      // subtotal de cada item e total dos marcados (sem redesenhar a lista, para não perder o campo em que está digitando)
+      function cpSomar() {
+        if (!podePC()) return;
+        let t = 0,
+          f = 0;
+        CPD.forEach((x, i) => {
+          const v = pcNum(x.pv),
+            s = v === null ? null : Math.round(x.q * v * 100) / 100,
+            el = document.querySelector(`#cpD .cpSub[data-i="${i}"]`);
+          if (el) el.textContent = s === null ? "—" : brl(s);
+          if (x.sel) {
+            if (s === null) f++;
+            else t += s;
+          }
+        });
+        t = Math.round(t * 100) / 100;
+        if ($("cpTt")) $("cpTt").textContent = brl(t) + (f ? ` (falta ${f} preço${f > 1 ? "s" : ""})` : "");
+        updFech();
       }
       $("cpD").addEventListener("change", (e) => {
         const cu = e.target.closest("select.cu");
         if (cu) {
-          CPD[+cu.dataset.i].u = cu.value;
+          const it = CPD[+cu.dataset.i];
+          if (it.alvo == null) (it.alvo = it.q), (it.u0 = it.u);
+          it.u = cu.value;
+          renderCpd(); // a dica e o "preço/unidade" mudam junto
+          return;
+        }
+        const pv = e.target.closest("input.cpv");
+        if (pv) {
+          CPD[+pv.dataset.i].pv = pv.value.trim();
+          cpSomar();
           return;
         }
         const ck = e.target.closest("input.ck");
         if (ck) {
           CPD[+ck.dataset.i].sel = ck.checked;
-          const f2 = ck.closest(".sv").querySelector(".cf2");
+          const f2 = ck.closest(".sv, .cpIt")?.querySelector(".cf2");
           if (f2) {
             f2.disabled = ck.checked;
             f2.placeholder = ck.checked ? "usa o fornecedor de cima" : "fornecedor";
@@ -6905,9 +7168,30 @@
           renderCpd();
           return;
         }
-        CPD[+i.dataset.i].q = v;
+        const it = CPD[+i.dataset.i];
+        if (it.alvo == null) (it.alvo = it.q), (it.u0 = it.u);
+        it.q = v;
+        cpSomar();
+      });
+      $("cpD").addEventListener("input", (e) => {
+        const pv = e.target.closest("input.cpv");
+        if (!pv) return;
+        CPD[+pv.dataset.i].pv = pv.value.trim();
+        cpSomar();
       });
       $("cpD").onclick = (e) => {
+        if (e.target.closest("#cpPux")) {
+          // só preenche os vazios, com o último preço pago (na mesma unidade)
+          const m = pcMem();
+          let n = 0;
+          CPD.forEach((x) => {
+            const r = m[pcK(x.p, x.u)];
+            if (!x.pv && r) (x.pv = String(r.v).replace(".", ",")), n++;
+          });
+          renderCpd();
+          toast(n ? `Preenchi ${n} preço${n > 1 ? "s" : ""} com o último pago` : "Nenhum preço anterior para os itens vazios");
+          return;
+        }
         const b = e.target.closest("button.xx");
         if (!b) return;
         CPD.splice(+b.dataset.i, 1);
@@ -6986,15 +7270,34 @@
           $("cpF").focus();
           return;
         }
+        const idN = Date.now();
         COMP.unshift({
-          id: Date.now(),
-          t: Date.now(),
+          id: idN,
+          t: idN,
           c,
           f,
-          its: marc.map(({ f: _f, sel: _s, ...it }) => it),
+          its: marc.map(({ f: _f, sel: _s, pv: _p, alvo: _a, u0: _u, ja: _j, ...it }) => it),
           st: "ag",
         });
-        CPD = CPD.filter((x) => !x.sel);
+        if (podePC()) {
+          const mapa = {};
+          for (const x of marc) if (pcNum(x.pv) !== null) mapa[pcK(x.p, x.u)] = pcNum(x.pv);
+          if (Object.keys(mapa).length) pcGravar(idN, mapa);
+        }
+        // comprou menos do que faltava (4 de 8): as outras 4 continuam na lista para outro fornecedor
+        const resto = marc
+          .filter((x) => x.alvo != null && x.u === x.u0 && x.q < x.alvo)
+          .map((x) => ({
+            p: x.p,
+            u: x.u,
+            q: r2(x.alvo - x.q),
+            alvo: r2(x.alvo - x.q),
+            u0: x.u,
+            rec: null,
+            sel: false,
+            ja: `faltam ${fmt(r2(x.alvo - x.q))} (já comprou ${fmt(x.q)} de ${cap(f)})`,
+          }));
+        CPD = CPD.filter((x) => !x.sel).concat(resto);
         lset(K.cp + "-c", c);
         $("cpF").value = "";
         salvarComp();
@@ -7203,6 +7506,10 @@
       // "Corrigir": tira do estoque o que essa conferência colocou e devolve a compra para "Esperando conferência",
       // com os números já preenchidos. A pessoa ajusta o que chegou e conclui de novo (aí o estoque entra certo).
       $("cfL").addEventListener("click", (e) => {
+        const b = e.target.closest("button[data-pcp]");
+        if (b) abrirPC(b.dataset.pcp);
+      });
+      $("cfL").addEventListener("click", (e) => {
         const b = e.target.closest("button[data-cr]");
         if (!b) return;
         const c = COMP.find((x) => String(x.id) === b.dataset.cr);
@@ -7335,6 +7642,17 @@
             auto: false,
           }));
           COMP.splice(i0, 1, ...novas);
+          const pc0 = pcLer()[c.id];
+          if (pc0) {
+            for (const nv of novas) {
+              const mapa = {};
+              for (const x of nv.its) if (pc0[pcK(x.p, x.u)] !== undefined) mapa[pcK(x.p, x.u)] = pc0[pcK(x.p, x.u)];
+              if (Object.keys(mapa).length) pcGravar(nv.id, mapa);
+            }
+            const all = pcLer();
+            delete all[c.id];
+            lset(K.pcp, JSON.stringify(all));
+          }
         }
         salvarComp();
         render();
