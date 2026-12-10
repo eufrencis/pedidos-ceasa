@@ -1482,6 +1482,16 @@
           white-space: nowrap;
         }
       }
+      /* nome do item clicável (entregar parte): mãozinha e sublinhado no PC */
+      ul.itP .iN[data-a] {
+        cursor: pointer;
+      }
+      @media (hover: hover) {
+        ul.itP .iN[data-a]:hover .iTx {
+          text-decoration: underline;
+          text-underline-offset: 3px;
+        }
+      }
       #confCli:empty,
       #pendCli:empty {
         display: none;
@@ -3916,7 +3926,17 @@
             (st.feito
               ? `<span class="entOk${st.algum ? "" : " canc"}">${st.algum ? "Entregue" : "Não entregue"}${st.por ? " por " + esc(st.por) : ""} às ${hhmm(st.em)}</span>`
               : st.mexeu
-                ? `<span class="entPar">Entregue ${st.nOk} de ${st.nIt} itens</span>`
+                ? (() => {
+                    // itens completos, pela metade e sem nada (contar quantidade não dá: unidades diferentes)
+                    const vs = [...st.it.values()],
+                      par = vs.filter((y) => y.falta > 0 && (y.e > 0 || y.nao > 0)).length,
+                      pend = vs.filter((y) => y.falta > 0 && !y.e && !y.nao).length;
+                    return `<span class="entPar">Entrega em andamento · ${
+                      par
+                        ? `${par} parcia${par > 1 ? "is" : "l"}${pend ? `, ${pend} pendente${pend > 1 ? "s" : ""}` : ""}`
+                        : `${st.nOk} de ${st.nIt} itens`
+                    }</span>`;
+                  })()
                 : "") +
             `</div>` +
             (modo !== "entrega"
