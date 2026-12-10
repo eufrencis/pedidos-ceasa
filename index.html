@@ -2084,6 +2084,132 @@
       #cxl .sv[hidden] {
         display: none;
       }
+      /* Financeiro: período, linhas que abrem detalhe e janela de detalhe */
+      .fnNav {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin: 8px 0 0;
+      }
+      .fnNav b {
+        flex: 1;
+        text-align: center;
+        font-size: 16px;
+      }
+      .fnNav input[type="date"] {
+        flex: 1;
+        min-width: 0;
+        text-align: center;
+      }
+      .fnNav button {
+        min-width: 44px;
+        font-size: 18px;
+        font-weight: 700;
+      }
+      .fnNav button:disabled {
+        opacity: 0.35;
+      }
+      button.fnL,
+      button.fnP,
+      button.fnBar {
+        width: 100%;
+        text-align: left;
+        background: none;
+        border: 0;
+        border-top: 1px solid var(--line);
+        border-radius: 0;
+        color: var(--ink);
+        font: inherit;
+        min-height: 0;
+        cursor: pointer;
+      }
+      button.fnL:hover,
+      button.fnP:hover,
+      button.fnBar:hover {
+        background: var(--acs);
+      }
+      button.fnP {
+        display: block;
+        padding: 7px 4px;
+      }
+      button.fnL {
+        padding: 8px 4px;
+      }
+      button.fnBar {
+        padding: 6px 4px;
+      }
+      #finDlg {
+        width: min(640px, 96vw);
+        max-height: 90vh;
+        overflow-y: auto;
+      }
+      #finDlg h2 {
+        margin: 4px 0 0;
+        font-size: 18px;
+      }
+      .fnDh {
+        margin-bottom: 4px;
+      }
+      #finVolta[hidden] {
+        visibility: hidden;
+        display: inline-block;
+      }
+      .fnDp {
+        margin: 2px 0 6px;
+      }
+      .fnK2 {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      @media (max-width: 520px) {
+        .fnK2 {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+      .fnLi {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 7px 4px;
+        border-top: 1px solid var(--line);
+        font-size: 14px;
+      }
+      .fnLi > b {
+        white-space: nowrap;
+      }
+      #topo {
+        position: fixed;
+        right: 14px;
+        bottom: 20px;
+        z-index: 30;
+        border-radius: 99px;
+        padding: 10px 16px;
+        background: var(--ac);
+        color: #fff;
+        border: 0;
+        font-weight: 700;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+      }
+      #topo[hidden] {
+        display: none;
+      }
+      @media (max-width: 900px) {
+        #topo {
+          bottom: calc(70px + env(safe-area-inset-bottom)); /* acima da barra do menu */
+        }
+      }
+      button.fnL > b {
+        white-space: nowrap;
+      }
+      .fnPer {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+      }
+      .fnPer button {
+        padding: 8px 4px;
+        font-size: 14px;
+        min-width: 0;
+      }
 </style>
   </head>
   <body>
@@ -2285,7 +2411,7 @@
         function juntar(k, local, remoto) {
           const b = base[k];
           if (k === CHAVE_CLIENTES || k === "pedidos-ceasa-fornecedores") return juntarCadastro(b, local, remoto);
-          if (k === "pedidos-ceasa-financeiro") return juntarFinanceiro(b, local, remoto);
+          if (k.startsWith("pedidos-ceasa-financeiro")) return juntarFinanceiro(b, local, remoto); // um resumo por mês
           if (k !== CHAVE_PEDIDOS || typeof b !== "string") return null;
           if (typeof local !== "string" || typeof remoto !== "string") return null;
           if (!local.startsWith(b) || !remoto.startsWith(b)) return null;
@@ -3069,6 +3195,7 @@
               e o que faltou. <b>Reabrir</b> desfaz o desconto do estoque e traz
               a lista de volta para a Compra.
             </p>
+            <input id="conB" type="search" placeholder="Buscar lista ou cliente" aria-label="Buscar lista ou cliente" style="width: 100%; margin-bottom: 6px" />
             <div id="conL"></div>
           </div>
           <div class="p-est card" id="estCard" data-v="lan">
@@ -5901,16 +6028,19 @@
       // =====================================================================
       // Financeiro (só quem está na lista FINANCEIRO do Codigo.gs)
       //   O servidor nem manda estes dados para os outros (área "financeiro").
-      //   K.fin = {listas: {consId: resumo}, compras: {compraId: resumo}}
-      //     lista:  {t, nome, tot, sp, cli: {cliente: {n, v, f}}, prod: {"produto|unidade": {n, u, q, v, qs}}}
+      //   Os resumos ficam em uma chave por mês: "pedidos-ceasa-financeiro-2026-12" = {listas, compras}
+      //   (assim cada gravação manda só o mês que mudou, não o histórico inteiro)
+      //     lista:  {t, nome, tot, sp, vs, cli: {cliente: {n, v, f, it: {"produto|unidade": [q, v]}}},
+      //              prod: {"produto|unidade": {n, u, q, v, qs}}}
       //     compra: {t, f, tot, sp, its: {"produto|unidade": {n, u, q, v, qs}}}
       //     (q/v = quantidade e valor com preço; qs = quantidade sem preço; sp = itens sem preço)
       // O resumo é tirado dos Consolidados (que guardam texto, preços e entregas da lista) e das
       // Compras + preços de compra. Os Consolidados guardam só 60 listas e as Compras só 80:
       // por isso o resumo fica guardado aqui (sempre que um de vocês abre o app).
       // =====================================================================
-      K.fin = "pedidos-ceasa-financeiro";
+      K.fin = "pedidos-ceasa-financeiro"; // prefixo das chaves por mês (a chave sem mês é a antiga: é migrada)
       const FIN_DIAS_MAX = 400; // resumo mais antigo que isso sai
+      const FIN_VS = 2; // versão do resumo da lista (2 = com produtos por cliente)
       const podeFin = () => pode("ver", "financeiro");
       const podeFinEd = () => pode("editar", "financeiro");
       const jsonOu = (s, d) => {
@@ -5921,9 +6051,48 @@
           return d;
         }
       };
+      const finKMes = (t) => {
+        const d = new Date(t);
+        return K.fin + "-" + d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+      };
+      const finChaves = () => {
+        try {
+          return armazem._todas().filter((k) => k === K.fin || k.startsWith(K.fin + "-"));
+        } catch (e) {
+          return [];
+        }
+      };
       function finLer() {
-        const x = lj(K.fin, {});
-        return { listas: (x && x.listas) || {}, compras: (x && x.compras) || {} };
+        const out = { listas: {}, compras: {} };
+        for (const k of finChaves()) {
+          const x = lj(k, null);
+          if (!x) continue;
+          Object.assign(out.listas, x.listas || {});
+          Object.assign(out.compras, x.compras || {});
+        }
+        return out;
+      }
+      // grava separado por mês; só manda o mês que mudou
+      function finGravar(a) {
+        const por = {},
+          g = (t) => por[finKMes(t)] || (por[finKMes(t)] = { listas: {}, compras: {} });
+        for (const [id, x] of Object.entries(a.listas)) g(x.t).listas[id] = x;
+        for (const [id, x] of Object.entries(a.compras)) g(x.t).compras[id] = x;
+        let mudou = false;
+        for (const k of new Set([...finChaves(), ...Object.keys(por)])) {
+          if (k === K.fin) continue;
+          const novo = por[k] ? JSON.stringify(por[k]) : null,
+            velho = lget(k);
+          if (novo === velho) continue;
+          if (novo === null) armazem.removeItem(k);
+          else lset(k, novo);
+          mudou = true;
+        }
+        if (lget(K.fin)) {
+          armazem.removeItem(K.fin); // chave antiga (tudo junto): já foi dividida por mês
+          mudou = true;
+        }
+        return mudou;
       }
       const rr = (x) => Math.round(x * 100) / 100;
 
@@ -5944,27 +6113,29 @@
           sp = 0;
         for (const c of cl.values()) {
           const r = contaCli(c, pd || {}, ent || {});
-          let v = 0,
-            f = 0;
+          const k = cliK(c),
+            ck = cli[k] || (cli[k] = { n: c.nome, v: 0, f: 0, it: {} });
+          let v = 0;
           for (const x of r.linhas) {
             if (!(x.qc > 0)) continue;
             const o = prod[x.k] || (prod[x.k] = { n: x.produto, u: x.un, q: 0, v: 0, qs: 0 });
             if (x.sub === null) {
               o.qs = rr(o.qs + x.qc);
-              f++;
+              ck.f++;
+              sp++;
             } else {
               o.q = rr(o.q + x.qc);
               o.v = rr(o.v + x.sub);
               v += x.sub;
+              const ci = ck.it[x.k] || (ck.it[x.k] = [0, 0]); // [quantidade, valor] deste cliente
+              ci[0] = rr(ci[0] + x.qc);
+              ci[1] = rr(ci[1] + x.sub);
             }
           }
-          const k = cliK(c);
-          if (cli[k]) (cli[k].v = rr(cli[k].v + v)), (cli[k].f += f);
-          else cli[k] = { n: c.nome, v: rr(v), f };
+          ck.v = rr(ck.v + v);
           tot += v;
-          sp += f;
         }
-        return { tot: rr(tot), sp, cli, prod };
+        return { tot: rr(tot), sp, cli, prod, vs: FIN_VS };
       }
       // custo de uma compra (conferida: o que chegou; esperando: o que foi comprado)
       function finCompra(c) {
@@ -6008,12 +6179,11 @@
       // guarda os resumos novos (e tira os de listas reabertas / compras apagadas)
       function finSincronizar() {
         if (!podeFinEd()) return false;
-        const a = finLer(),
-          antes = JSON.stringify(a);
+        const a = finLer();
         const idsL = new Set(CONS.map((c) => String(c.id))),
           minL = CONS.reduce((m, c) => Math.min(m, c.t || c.id), Infinity);
         for (const c of CONS) {
-          if (a.listas[c.id]) continue;
+          if (a.listas[c.id] && a.listas[c.id].vs === FIN_VS) continue; // resumo antigo (sem produtos por cliente): refaz
           const pd = jsonOu(c.pdia, {}),
             v = finVendas(c.texto, (pd && pd.c) || {}, jsonOu(c.ent, {}), c.cor ? jsonOu(c.cor, null) : null);
           a.listas[c.id] = { t: c.t || c.id, nome: c.nome || "", ...v };
@@ -6025,10 +6195,7 @@
         for (const [id, x] of Object.entries(a.compras)) if (x.t >= minC && !idsC.has(id)) delete a.compras[id];
         const corte = Date.now() - FIN_DIAS_MAX * 864e5;
         for (const g of [a.listas, a.compras]) for (const [id, x] of Object.entries(g)) if (x.t < corte) delete g[id];
-        const depois = JSON.stringify(a);
-        if (depois === antes) return false;
-        lset(K.fin, depois);
-        return true;
+        return finGravar(a);
       }
       let finTimer = 0;
       function finAgendar() {
@@ -6040,25 +6207,71 @@
       function finTrocarFornecedor(deK, para) {
         if (!podeFinEd()) return;
         const a = finLer();
-        let m = false;
-        for (const x of Object.values(a.compras)) if (fornK(x.f) === deK) (x.f = para), (m = true);
-        if (m) lset(K.fin, JSON.stringify(a));
+        for (const x of Object.values(a.compras)) if (fornK(x.f) === deK) x.f = para;
+        finGravar(a);
+      }
+
+
+      // ---------- período fixo: dia, semana, mês, ano ou tudo (com setas ‹ ›) ----------
+      let finModo = "mes",
+        finRef = Date.now(); // um dia qualquer dentro do período mostrado
+      const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+      const dd = (t) => {
+        const d = new Date(t);
+        return String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0");
+      };
+      // {ini, fim (sem incluir), rot, grao: "dia" | "mes" | null}
+      function finPeriodo() {
+        const d = new Date(finRef);
+        d.setHours(0, 0, 0, 0);
+        const f = new Date(d);
+        if (finModo === "dia") {
+          f.setDate(f.getDate() + 1);
+          return { ini: +d, fim: +f, rot: d.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" }), grao: null };
+        }
+        if (finModo === "semana") {
+          d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // segunda-feira
+          const f2 = new Date(d);
+          f2.setDate(f2.getDate() + 7);
+          return { ini: +d, fim: +f2, rot: dd(d) + " a " + dd(+f2 - 864e5), grao: "dia" };
+        }
+        if (finModo === "mes") {
+          d.setDate(1);
+          const f2 = new Date(d);
+          f2.setMonth(f2.getMonth() + 1);
+          return { ini: +d, fim: +f2, rot: cap(MESES[d.getMonth()]) + " " + d.getFullYear(), grao: "dia" };
+        }
+        if (finModo === "ano") {
+          d.setMonth(0, 1);
+          const f2 = new Date(d);
+          f2.setFullYear(f2.getFullYear() + 1);
+          return { ini: +d, fim: +f2, rot: String(d.getFullYear()), grao: "mes" };
+        }
+        return { ini: 0, fim: Infinity, rot: "Todo o histórico", grao: "mes" };
+      }
+      function finMover(n) {
+        const d = new Date(finRef);
+        if (finModo === "dia") d.setDate(d.getDate() + n);
+        else if (finModo === "semana") d.setDate(d.getDate() + 7 * n);
+        else if (finModo === "mes") d.setMonth(d.getMonth() + n, 1);
+        else if (finModo === "ano") d.setFullYear(d.getFullYear() + n);
+        finRef = +d;
       }
 
       // ---------- números do período ----------
-      function finDados(dias) {
+      function finDados(ini, fim) {
         const a = finLer(),
-          ini = dias ? Date.now() - dias * 864e5 : 0;
-        const listas = Object.values(a.listas).filter((x) => x.t >= ini),
-          compras = Object.values(a.compras).filter((x) => x.t >= ini);
-        const V = rr(listas.reduce((s, x) => s + x.tot, 0)),
-          C = rr(compras.reduce((s, x) => s + x.tot, 0));
-        const vsp = listas.reduce((s, x) => s + x.sp, 0),
-          csp = compras.reduce((s, x) => s + x.sp, 0);
+          dentro = (x) => x.t >= ini && x.t < fim;
+        const listas = Object.values(a.listas).filter(dentro).sort((x, y) => x.t - y.t),
+          compras = Object.values(a.compras).filter(dentro).sort((x, y) => x.t - y.t);
+        const V = rr(listas.reduce((s2, x) => s2 + x.tot, 0)),
+          C = rr(compras.reduce((s2, x) => s2 + x.tot, 0));
+        const vsp = listas.reduce((s2, x) => s2 + x.sp, 0),
+          csp = compras.reduce((s2, x) => s2 + x.sp, 0);
         // por produto (mesma unidade): preço médio de venda x preço médio pago
         const P = {};
         const soma = (lado, k, o) => {
-          const p = P[k] || (P[k] = { n: o.n, u: o.u, vq: 0, vv: 0, cq: 0, cv: 0 });
+          const p = P[k] || (P[k] = { k, n: o.n, u: o.u, vq: 0, vv: 0, cq: 0, cv: 0 });
           p[lado + "q"] = rr(p[lado + "q"] + o.q);
           p[lado + "v"] = rr(p[lado + "v"] + o.v);
         };
@@ -6074,7 +6287,7 @@
         const CL = {};
         for (const l of listas)
           for (const [k, o] of Object.entries(l.cli || {})) {
-            const c = CL[k] || (CL[k] = { n: o.n, v: 0, nl: 0 });
+            const c = CL[k] || (CL[k] = { k, n: o.n, v: 0, nl: 0 });
             c.v = rr(c.v + o.v);
             if (o.v > 0) c.nl++;
           }
@@ -6082,7 +6295,7 @@
         const FO = {};
         for (const c of compras) {
           const k = fornK(c.f),
-            f = FO[k] || (FO[k] = { n: c.f, v: 0, nc: 0, its: {} });
+            f = FO[k] || (FO[k] = { k, n: c.f, v: 0, nc: 0, its: {} });
           f.v = rr(f.v + c.tot);
           f.nc++;
           for (const [pk, o] of Object.entries(c.its || {})) {
@@ -6096,25 +6309,12 @@
         for (const f of Object.values(FO))
           for (const [pk, it] of Object.entries(f.its)) {
             if (!it.q) continue;
-            (BAR[pk] = BAR[pk] || { n: it.n, u: it.u, l: [] }).l.push({ f: f.n, pm: it.v / it.q, q: it.q });
+            (BAR[pk] = BAR[pk] || { k: pk, n: it.n, u: it.u, l: [] }).l.push({ f: f.n, pm: it.v / it.q, q: it.q });
           }
         const baratos = Object.values(BAR)
           .filter((b) => b.l.length > 1)
           .map((b) => ({ ...b, l: b.l.sort((x, y) => x.pm - y.pm) }))
           .sort((a2, b2) => (b2.l[b2.l.length - 1].pm - b2.l[0].pm) / b2.l[0].pm - (a2.l[a2.l.length - 1].pm - a2.l[0].pm) / a2.l[0].pm); // maior diferença primeiro
-        // gráfico: por dia (até 31 dias) ou por semana
-        const porSemana = !dias || dias > 31;
-        const chave = (t) => {
-          const d = new Date(t);
-          d.setHours(0, 0, 0, 0);
-          if (porSemana) d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // segunda-feira
-          return d.getTime();
-        };
-        const G = new Map();
-        const g = (t) => G.get(chave(t)) || (G.set(chave(t), { t: chave(t), v: 0, c: 0 }), G.get(chave(t)));
-        for (const l of listas) g(l.t).v += l.tot;
-        for (const c of compras) g(c.t).c += c.tot;
-        const serie = [...G.values()].sort((x, y) => x.t - y.t).map((x) => ({ ...x, v: rr(x.v), c: rr(x.c) }));
         return {
           V,
           C,
@@ -6124,39 +6324,56 @@
           csp,
           nl: listas.length,
           nc: compras.length,
+          listas,
+          compras,
           prods,
           clientes: Object.values(CL).sort((x, y) => y.v - x.v),
           forns: Object.values(FO).sort((x, y) => y.v - x.v),
           baratos,
-          serie,
-          porSemana,
         };
+      }
+      // gráfico: por dia ou por mês (só os dias/meses com movimento)
+      function finSerie(d, grao) {
+        const chave = (t) => {
+          const x = new Date(t);
+          x.setHours(0, 0, 0, 0);
+          if (grao === "mes") x.setDate(1);
+          return +x;
+        };
+        const G = new Map(),
+          g = (t) => G.get(chave(t)) || (G.set(chave(t), { t: chave(t), v: 0, c: 0 }), G.get(chave(t)));
+        for (const l of d.listas) g(l.t).v += l.tot;
+        for (const c of d.compras) g(c.t).c += c.tot;
+        return [...G.values()].sort((x, y) => x.t - y.t).map((x) => ({ ...x, v: rr(x.v), c: rr(x.c) }));
       }
 
       // ---------- tela ----------
-      let finDias = 30,
-        finAbertos = new Set();
+      let finAbertos = new Set();
       const pctTxt = (x) => (x === null || !isFinite(x) ? "—" : (x * 100).toLocaleString("pt-BR", { maximumFractionDigits: 0 }) + "%");
       const sinal = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + brl(Math.abs(v));
-      function finGrafico(serie, porSemana) {
+      const un = (u) => AB[u] || u;
+      function finGrafico(serie, grao) {
+        if (!grao) return "";
         if (!serie.length) return '<p class="mut">Sem listas consolidadas nem compras no período.</p>';
         const max = Math.max(1, ...serie.map((x) => Math.max(x.v, x.c))),
-          rot = (t) => {
-            const d = new Date(t);
-            return (porSemana ? "sem " : "") + String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0");
-          };
+          rot = (t) => (grao === "mes" ? MESES[new Date(t).getMonth()].slice(0, 3) + "/" + String(new Date(t).getFullYear()).slice(2) : dd(t));
         return (
-          `<div class="fnLeg"><span><i class="v"></i>Vendido</span><span><i class="c"></i>Comprado</span><span class="mut">${porSemana ? "por semana" : "por dia"}</span></div>` +
-          `<div class="fnG" role="img" aria-label="Vendido e comprado ${porSemana ? "por semana" : "por dia"}">` +
+          `<h3 class="sub">Vendido × comprado</h3>` +
+          `<div class="fnLeg"><span><i class="v"></i>Vendido</span><span><i class="c"></i>Comprado</span><span class="mut">${grao === "mes" ? "por mês" : "por dia"}</span></div>` +
+          `<div class="fnG" role="img" aria-label="Vendido e comprado ${grao === "mes" ? "por mês" : "por dia"}">` +
           serie
             .map(
               (x) =>
                 `<div class="fnB" title="${rot(x.t)} · vendido ${brl(x.v)} · comprado ${brl(x.c)}"><div class="fnBb"><i class="v" style="height:${(x.v / max) * 100}%"></i><i class="c" style="height:${(x.c / max) * 100}%"></i></div><span>${rot(x.t)}</span></div>`,
             )
             .join("") +
-          `</div>`
+          `</div><p class="mut fnObs">Lucro bruto = vendido − comprado no período. O que sobra no estoque entra como gasto no dia da compra.</p>`
         );
       }
+      // linha de produto (toque abre o detalhe)
+      const linhaP = (p) =>
+        `<button type="button" class="fnP" data-fp="${esc(p.k)}"><div class="fnPn"><b>${esc(cap(p.n))}</b><span class="mut">${fmt(p.vq)} ${un(p.u)} vendido(s) ›</span></div>` +
+        `<div class="fnPv"><span>vende ${brl(p.pv)} · paga ${brl(p.pc)} / ${un(p.u)}</span><b class="${p.mu < 0 ? "neg" : "pos"}">${sinal(p.mu)} / ${un(p.u)} (${pctTxt(p.pct)})</b></div></button>`;
       function renderFin() {
         const box = $("finBox");
         if (!box) return;
@@ -6165,13 +6382,12 @@
           return;
         }
         finSincronizar();
-        // redesenhar não fecha o que estava aberto
-        finAbertos = new Set([...box.querySelectorAll("details.fnF[open]")].map((x) => x.dataset.k));
         const maisAberto = !!box.querySelector("details.fnMais[open]");
         const ab = finAberta(),
-          d = finDados(finDias),
-          per = { 7: "7 dias", 30: "30 dias", 90: "3 meses", 0: "Tudo" };
-        const resA = rr(ab.tot - ab.ct);
+          per = finPeriodo(),
+          d = finDados(per.ini, per.fim),
+          resA = rr(ab.tot - ab.ct),
+          atual = per.fim > Date.now(); // período de agora: não tem "próximo"
         let h = "";
         // lista aberta
         h +=
@@ -6180,10 +6396,18 @@
           `<div><span>Comprado</span><b>${brl(ab.ct)}</b><small>${ab.nc} compra(s)${ab.cs ? ` · ${ab.cs} sem preço` : ""}</small></div>` +
           `<div><span>Resultado</span><b class="${resA < 0 ? "neg" : "pos"}">${sinal(resA)}</b></div></div></div>`;
         // período
+        const modos = { dia: "Dia", semana: "Semana", mes: "Mês", ano: "Ano", tudo: "Tudo" };
         h +=
           `<div class="fnPer" role="group" aria-label="Período">` +
-          [7, 30, 90, 0].map((p) => `<button data-fd="${p}" aria-pressed="${p === finDias}">${per[p]}</button>`).join("") +
+          Object.entries(modos).map(([m, t]) => `<button type="button" data-fm="${m}" aria-pressed="${m === finModo}">${t}</button>`).join("") +
           `</div>`;
+        if (finModo !== "tudo")
+          h +=
+            `<div class="fnNav"><button type="button" data-fn="-1" aria-label="Período anterior">‹</button>` +
+            (finModo === "dia"
+              ? `<input type="date" id="finData" value="${new Date(per.ini).toLocaleDateString("sv-SE")}" max="${new Date().toLocaleDateString("sv-SE")}" aria-label="Escolher o dia">`
+              : `<b>${esc(per.rot)}</b>`) +
+            `<button type="button" data-fn="1" aria-label="Próximo período"${atual ? " disabled" : ""}>›</button></div>`;
         h +=
           `<div class="fnK"><div><span>Vendido</span><b>${brl(d.V)}</b><small>${d.nl} lista(s) consolidada(s)</small></div>` +
           `<div><span>Comprado</span><b>${brl(d.C)}</b><small>${d.nc} compra(s)</small></div>` +
@@ -6191,15 +6415,11 @@
           `<div><span>Margem</span><b>${pctTxt(d.M)}</b></div></div>`;
         if (d.vsp || d.csp)
           h += `<p class="fnAv">Atenção: ${[d.vsp ? `${d.vsp} item(ns) vendido(s) sem preço` : "", d.csp ? `${d.csp} item(ns) comprado(s) sem preço` : ""].filter(Boolean).join(" e ")}. Os números ficam menores do que o real.</p>`;
-        h += `<h3 class="sub">Vendido × comprado</h3>` + finGrafico(d.serie, d.porSemana);
-        h += `<p class="mut fnObs">Lucro bruto = vendido − comprado no período. O que sobra no estoque entra como gasto no dia da compra.</p>`;
+        h += finGrafico(finSerie(d, per.grao), per.grao);
         // produtos
         const comMargem = d.prods.filter((p) => p.lucro !== null),
           bons = [...comMargem].sort((a2, b2) => b2.lucro - a2.lucro).filter((p) => p.lucro > 0).slice(0, 8),
           ruins = comMargem.filter((p) => p.mu < 0).sort((a2, b2) => a2.lucro - b2.lucro);
-        const linhaP = (p) =>
-          `<div class="fnP"><div class="fnPn"><b>${esc(cap(p.n))}</b><span class="mut">${fmt(p.vq)} ${AB[p.u] || p.u} vendido(s)</span></div>` +
-          `<div class="fnPv"><span>vende ${brl(p.pv)} · paga ${brl(p.pc)} / ${AB[p.u] || p.u}</span><b class="${p.mu < 0 ? "neg" : "pos"}">${sinal(p.mu)} / ${AB[p.u] || p.u} (${pctTxt(p.pct)})</b></div></div>`;
         h += `<h3 class="sub">Produtos que mais dão lucro</h3>`;
         h += bons.length ? bons.map(linhaP).join("") : '<p class="mut">Precisa ter preço de venda e de compra do mesmo produto, na mesma unidade.</p>';
         if (ruins.length) h += `<h3 class="sub neg">Vendendo abaixo do custo</h3>` + ruins.map(linhaP).join("");
@@ -6207,7 +6427,7 @@
         h += `<h3 class="sub">Clientes que mais compram</h3>`;
         const topC = d.clientes.filter((c) => c.v > 0);
         const linhaC = (c) =>
-          `<div class="fnL"><span>${esc(c.n)} <small class="mut">${c.nl} lista(s)</small></span><b>${brl(c.v)}</b><i style="width:${d.V ? (c.v / d.V) * 100 : 0}%"></i></div>`;
+          `<button type="button" class="fnL" data-fc="${esc(c.k)}"><span>${esc(c.n)} <small class="mut">${c.nl} lista(s)</small></span><b>${brl(c.v)} ›</b><i style="width:${d.V ? (c.v / d.V) * 100 : 0}%"></i></button>`;
         h += topC.length
           ? topC.slice(0, 10).map(linhaC).join("") +
             (topC.length > 10 ? `<details class="fnMais"${maisAberto ? " open" : ""}><summary>ver todos (${topC.length})</summary>${topC.slice(10).map(linhaC).join("")}</details>` : "")
@@ -6218,13 +6438,7 @@
           ? d.forns
               .map(
                 (f) =>
-                  `<details class="fnF" data-k="${esc(fornK(f.n))}"${finAbertos.has(fornK(f.n)) ? " open" : ""}><summary><span>${esc(f.n)} <small class="mut">${f.nc} compra(s)</small></span><b>${brl(f.v)}</b></summary>` +
-                  Object.values(f.its)
-                    .filter((it) => it.q)
-                    .sort((a2, b2) => b2.v - a2.v)
-                    .map((it) => `<div class="fnFi"><span>${esc(cap(it.n))}</span><span>${fmt(it.q)} ${AB[it.u] || it.u} · média ${brl(it.v / it.q)}/${AB[it.u] || it.u}</span></div>`)
-                    .join("") +
-                  `</details>`,
+                  `<button type="button" class="fnL" data-ff="${esc(f.k)}"><span>${esc(f.n)} <small class="mut">${f.nc} compra(s)</small></span><b>${brl(f.v)} ›</b><i style="width:${d.C ? (f.v / d.C) * 100 : 0}%"></i></button>`,
               )
               .join("")
           : '<p class="mut">Nenhuma compra no período.</p>';
@@ -6235,21 +6449,251 @@
               .slice(0, 12)
               .map(
                 (b) =>
-                  `<div class="fnBar"><b>${esc(cap(b.n))} <small class="mut">/ ${AB[b.u] || b.u}</small></b><span>${b.l
+                  `<button type="button" class="fnBar" data-fp="${esc(b.k)}"><b>${esc(cap(b.n))} <small class="mut">/ ${un(b.u)} ›</small></b><span>${b.l
                     .map((x, i) => `<span class="${i === 0 ? "pos" : ""}">${esc(x.f)} ${brl(x.pm)}</span>`)
-                    .join(" · ")}</span></div>`,
+                    .join(" · ")}</span></button>`,
               )
               .join("");
         box.innerHTML = h;
         const gr = box.querySelector(".fnG");
         if (gr) gr.scrollLeft = gr.scrollWidth; // mostra os dias mais recentes
+        finDetAtualizar(d, per);
       }
       $("finBox").addEventListener("click", (e) => {
-        const b = e.target.closest("button[data-fd]");
-        if (!b) return;
-        finDias = +b.dataset.fd;
+        const m = e.target.closest("button[data-fm]");
+        if (m) {
+          finModo = m.dataset.fm;
+          finRef = Date.now();
+          return renderFin();
+        }
+        const n = e.target.closest("button[data-fn]");
+        if (n && !n.disabled) {
+          finMover(+n.dataset.fn);
+          return renderFin();
+        }
+        const det = e.target.closest("[data-fc],[data-ff],[data-fp]");
+        if (det) finDetAbrir(det.dataset.fc ? ["c", det.dataset.fc] : det.dataset.ff ? ["f", det.dataset.ff] : ["p", det.dataset.fp]);
+      });
+      $("finBox").addEventListener("change", (e) => {
+        if (e.target.id !== "finData" || !e.target.value) return;
+        const [y, mo, da] = e.target.value.split("-").map(Number);
+        finRef = +new Date(y, mo - 1, da);
         renderFin();
       });
+
+      // ---------- detalhes: cliente, fornecedor e produto (janela por cima) ----------
+      let finPilha = [], // [["c"|"f"|"p", chave], ...] — "‹ Voltar" volta para o anterior
+        finDetCtx = null; // {d, per} do último desenho da aba
+      function finDetDlg() {
+        let dl = $("finDlg");
+        if (dl) return dl;
+        dl = document.createElement("dialog");
+        dl.id = "finDlg";
+        dl.innerHTML = `<div class="hd fnDh"><button type="button" id="finVolta" class="lnkB">‹ Voltar</button><button type="button" id="finFecha">Fechar</button></div><div id="finDet"></div>`;
+        document.body.appendChild(dl);
+        $("finFecha").onclick = () => dl.close();
+        $("finVolta").onclick = () => {
+          finPilha.pop();
+          finDetDesenhar();
+        };
+        dl.addEventListener("close", () => (finPilha = []));
+        dl.addEventListener("click", (e) => {
+          const b = e.target.closest("#finDet [data-fc],#finDet [data-ff],#finDet [data-fp]");
+          if (!b) return;
+          finPilha.push(b.dataset.fc ? ["c", b.dataset.fc] : b.dataset.ff ? ["f", b.dataset.ff] : ["p", b.dataset.fp]);
+          finDetDesenhar();
+          $("finDet").scrollIntoView({ block: "start" });
+        });
+        return dl;
+      }
+      function finDetAbrir(alvo) {
+        const dl = finDetDlg();
+        finPilha = [alvo];
+        finDetDesenhar();
+        if (!dl.open) dl.showModal();
+      }
+      function finDetAtualizar(d, per) {
+        finDetCtx = { d, per };
+        if ($("finDlg") && $("finDlg").open) finDetDesenhar();
+      }
+      const kpi = (itens) => `<div class="fnK fnK2">${itens.map(([t, v, s2]) => `<div><span>${t}</span><b>${v}</b>${s2 ? `<small>${s2}</small>` : ""}</div>`).join("")}</div>`;
+      const nomeProd = (d, pk) => {
+        for (const l of d.listas) if (l.prod && l.prod[pk]) return l.prod[pk];
+        for (const c of d.compras) if (c.its && c.its[pk]) return c.its[pk];
+        const [n, u] = pk.split("|");
+        return { n, u };
+      };
+      function finDetDesenhar() {
+        const alvo = finPilha[finPilha.length - 1];
+        if (!alvo || !finDetCtx) return;
+        $("finVolta").hidden = finPilha.length < 2;
+        const { d, per } = finDetCtx,
+          [tipo, k] = alvo;
+        let h = "";
+        if (tipo === "c") {
+          // ---- cliente ----
+          const L = d.listas.filter((l) => l.cli && l.cli[k] && (l.cli[k].v > 0 || l.cli[k].f)),
+            nome = L.length ? L[L.length - 1].cli[k].n : k,
+            tot = rr(L.reduce((s2, l) => s2 + l.cli[k].v, 0)),
+            nl = L.filter((l) => l.cli[k].v > 0).length,
+            sp = L.reduce((s2, l) => s2 + (l.cli[k].f || 0), 0),
+            IT = {};
+          let semDet = 0;
+          for (const l of L) {
+            if (!l.cli[k].it) {
+              semDet++;
+              continue;
+            }
+            for (const [pk, [q, v]] of Object.entries(l.cli[k].it)) {
+              const o = IT[pk] || (IT[pk] = { ...nomeProd(d, pk), k: pk, q: 0, v: 0 });
+              o.q = rr(o.q + q);
+              o.v = rr(o.v + v);
+            }
+          }
+          h += `<h2>${esc(nome)}</h2><p class="mut fnDp">Cliente · ${esc(per.rot)}</p>`;
+          h += kpi([
+            ["Comprou", brl(tot), sp ? `${sp} item(ns) sem preço` : ""],
+            ["Listas", String(nl)],
+            ["Média por lista", nl ? brl(tot / nl) : "—"],
+          ]);
+          h += `<h3 class="sub">O que ele compra</h3>`;
+          const its = Object.values(IT).sort((a2, b2) => b2.v - a2.v);
+          h += its.length
+            ? its
+                .map(
+                  (o) =>
+                    `<button type="button" class="fnL" data-fp="${esc(o.k)}"><span>${esc(cap(o.n))} <small class="mut">${fmt(o.q)} ${un(o.u)} · paga em média ${brl(o.v / o.q)}/${un(o.u)}</small></span><b>${brl(o.v)} ›</b></button>`,
+                )
+                .join("")
+            : '<p class="mut">Sem itens com preço no período.</p>';
+          if (semDet) h += `<p class="mut fnObs">${semDet} lista(s) antiga(s) sem o detalhe por produto.</p>`;
+          h += `<h3 class="sub">Por lista</h3>`;
+          h += L.slice()
+            .reverse()
+            .map((l) => `<div class="fnLi"><span>${dd(l.t)} · ${esc(l.nome || "")}</span><b>${brl(l.cli[k].v)}${l.cli[k].f ? ` <small class="neg">+${l.cli[k].f} sem preço</small>` : ""}</b></div>`)
+            .join("");
+        } else if (tipo === "f") {
+          // ---- fornecedor ----
+          const CP = d.compras.filter((c) => fornK(c.f) === k),
+            nome = CP.length ? CP[CP.length - 1].f : k,
+            tot = rr(CP.reduce((s2, c) => s2 + c.tot, 0)),
+            sp = CP.reduce((s2, c) => s2 + c.sp, 0),
+            IT = {};
+          for (const c of CP)
+            for (const [pk, o] of Object.entries(c.its || {})) {
+              const x = IT[pk] || (IT[pk] = { k: pk, n: o.n, u: o.u, q: 0, v: 0, min: Infinity, max: 0 });
+              x.q = rr(x.q + o.q);
+              x.v = rr(x.v + o.v);
+              if (o.q > 0) {
+                const pu = o.v / o.q;
+                x.min = Math.min(x.min, pu);
+                x.max = Math.max(x.max, pu);
+              }
+            }
+          // média dos outros fornecedores no mesmo produto (para comparar)
+          const outros = (pk) => {
+            let q = 0,
+              v = 0;
+            for (const c of d.compras) if (fornK(c.f) !== k && c.its && c.its[pk]) (q += c.its[pk].q), (v += c.its[pk].v);
+            return q ? v / q : null;
+          };
+          h += `<h2>${esc(nome)}</h2><p class="mut fnDp">Fornecedor · ${esc(per.rot)}</p>`;
+          h += kpi([
+            ["Pago", brl(tot), sp ? `${sp} item(ns) sem preço` : ""],
+            ["Compras", String(CP.length)],
+            ["Média por compra", CP.length ? brl(tot / CP.length) : "—"],
+          ]);
+          h += `<h3 class="sub">Produtos</h3>`;
+          const its = Object.values(IT)
+            .filter((x) => x.q)
+            .sort((a2, b2) => b2.v - a2.v);
+          h += its.length
+            ? its
+                .map((x) => {
+                  const pm = x.v / x.q,
+                    o = outros(x.k),
+                    cmp = o === null ? "" : pm <= o ? `<span class="pos">mais barato que os outros (${brl(o)})</span>` : `<span class="neg">mais caro que os outros (${brl(o)})</span>`;
+                  return (
+                    `<button type="button" class="fnP" data-fp="${esc(x.k)}"><div class="fnPn"><b>${esc(cap(x.n))}</b><span class="mut">${fmt(x.q)} ${un(x.u)} · ${brl(x.v)} ›</span></div>` +
+                    `<div class="fnPv"><span>média ${brl(pm)}/${un(x.u)}${x.max > x.min + 0.005 ? ` · de ${brl(x.min)} a ${brl(x.max)}` : ""}</span>${cmp}</div></button>`
+                  );
+                })
+                .join("")
+            : '<p class="mut">Sem itens com preço no período.</p>';
+          h += `<h3 class="sub">Compras</h3>`;
+          h += CP.slice()
+            .reverse()
+            .map((c) => {
+              const t = new Date(c.t),
+                itens = Object.values(c.its || {})
+                  .map((o) => `${fmt(rr(o.q + (o.qs || 0)))} ${un(o.u)} ${o.n}`)
+                  .join(" · ");
+              return `<div class="fnLi"><span>${dd(c.t)} ${t.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}<small class="mut"> · ${esc(itens)}</small></span><b>${brl(c.tot)}${c.sp ? ` <small class="neg">+${c.sp} sem preço</small>` : ""}</b></div>`;
+            })
+            .join("");
+        } else {
+          // ---- produto ----
+          const info = nomeProd(d, k);
+          let vq = 0,
+            vv = 0,
+            cq = 0,
+            cv = 0;
+          const FO = {},
+            CL = {};
+          for (const l of d.listas) {
+            const o = l.prod && l.prod[k];
+            if (o) (vq += o.q), (vv += o.v);
+            for (const [ck, c] of Object.entries(l.cli || {})) {
+              const it = c.it && c.it[k];
+              if (!it) continue;
+              const x = CL[ck] || (CL[ck] = { k: ck, n: c.n, q: 0, v: 0 });
+              x.q = rr(x.q + it[0]);
+              x.v = rr(x.v + it[1]);
+            }
+          }
+          for (const c of d.compras) {
+            const o = c.its && c.its[k];
+            if (!o || !o.q) continue;
+            cq += o.q;
+            cv += o.v;
+            const fk = fornK(c.f),
+              x = FO[fk] || (FO[fk] = { k: fk, n: c.f, q: 0, v: 0 });
+            x.q = rr(x.q + o.q);
+            x.v = rr(x.v + o.v);
+          }
+          const pv = vq ? vv / vq : null,
+            pc = cq ? cv / cq : null,
+            mu = pv !== null && pc !== null ? pv - pc : null,
+            u = un(info.u);
+          h += `<h2>${esc(cap(info.n))} <small class="mut">/ ${u}</small></h2><p class="mut fnDp">Produto · ${esc(per.rot)}</p>`;
+          h += kpi([
+            ["Vendido", brl(rr(vv)), `${fmt(rr(vq))} ${u} · média ${pv === null ? "—" : brl(pv)}`],
+            ["Comprado", brl(rr(cv)), `${fmt(rr(cq))} ${u} · média ${pc === null ? "—" : brl(pc)}`],
+            ["Margem por " + u, mu === null ? "—" : `<span class="${mu < 0 ? "neg" : "pos"}">${sinal(mu)}</span>`, mu === null ? "" : pctTxt(pv ? mu / pv : null)],
+          ]);
+          h += `<h3 class="sub">De quem comprou</h3>`;
+          const fs = Object.values(FO).sort((a2, b2) => a2.v / a2.q - b2.v / b2.q);
+          h += fs.length
+            ? fs
+                .map(
+                  (x, i) =>
+                    `<button type="button" class="fnL" data-ff="${esc(x.k)}"><span>${esc(x.n)} <small class="mut">${fmt(x.q)} ${u}</small></span><b class="${i === 0 && fs.length > 1 ? "pos" : ""}">${brl(x.v / x.q)}/${u} ›</b></button>`,
+                )
+                .join("")
+            : '<p class="mut">Sem compra com preço no período.</p>';
+          h += `<h3 class="sub">Quem mais compra</h3>`;
+          const cs = Object.values(CL).sort((a2, b2) => b2.q - a2.q);
+          h += cs.length
+            ? cs
+                .map(
+                  (x) =>
+                    `<button type="button" class="fnL" data-fc="${esc(x.k)}"><span>${esc(x.n)} <small class="mut">${fmt(x.q)} ${u} · paga ${brl(x.v / x.q)}/${u}</small></span><b>${brl(x.v)} ›</b></button>`,
+                )
+                .join("")
+            : '<p class="mut">Sem venda com preço no período.</p>';
+        }
+        $("finDet").innerHTML = h;
+      }
 
       // ---------- Abas no computador: uma linha só ----------
       // As etapas (2 a 5) ficam sempre à mostra. Se Estoque, Medidas, Consolidados e Financeiro
@@ -6337,6 +6781,30 @@
         b.textContent = aberta ? "Mostrar menos" : `Ver todas (${linhas.length})`;
         box.appendChild(b);
       }
+
+      // ---------- botão flutuante "↑ Topo" (aparece quando a tela desce muito) ----------
+      (() => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.id = "topo";
+        b.textContent = "↑ Topo";
+        b.setAttribute("aria-label", "Voltar ao topo");
+        b.hidden = true;
+        b.onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
+        document.body.appendChild(b);
+        let t = 0;
+        window.addEventListener(
+          "scroll",
+          () => {
+            if (t) return;
+            t = setTimeout(() => {
+              t = 0;
+              b.hidden = window.scrollY < 900;
+            }, 120);
+          },
+          { passive: true },
+        );
+      })();
 
       function toast(m) {
         const t = $("toast");
@@ -7654,9 +8122,19 @@
         aba("buy");
         toast("Lista reaberta e estoque devolvido");
       }
+      $("conB").addEventListener("input", () => {
+        LIM.con = 10;
+        renderCons();
+      });
       function renderCons() {
-        $("conL").innerHTML = CONS.length
-          ? CONS.slice(0, LIM.con)
+        const busca = sem($("conB").value || ""),
+          lista = busca ? CONS.filter((c) => sem(c.nome + "\n" + (c.texto || "")).includes(busca)) : CONS;
+        if (busca && !lista.length) {
+          $("conL").innerHTML = '<p class="mut">Nenhuma lista encontrada.</p>';
+          return;
+        }
+        $("conL").innerHTML = lista.length
+          ? lista.slice(0, LIM.con)
               .map((c) => {
                 const fl = c.rows.filter((r) => r.falt > 0).length,
                   dt = new Date(c.t).toLocaleString("pt-BR", {
@@ -7673,10 +8151,10 @@
                         `<div class="ri"><span class="pn">${esc(r.n)}</span><span class="rq">pedido <b>${fmt(r.pedido)}</b> ${AB[r.u]} · estoque era ${fmt(r.antes)}${r.falt > 0 ? ` · <span class="wn">faltou ${fmt(r.falt)}</span>` : ""}</span></div>`,
                     )
                     .join("") +
-                  `<div class="bar2"><button data-a="reab">Reabrir</button><button data-a="cp">Copiar</button><button data-a="del">Apagar</button></div></details>`
+                  `<div class="bar2"><button data-a="reab">Reabrir</button><button data-a="cp">Copiar</button>${podeFinEd() ? '<button data-a="del">Apagar</button>' : ""}</div></details>`
                 );
               })
-              .join("") + mais("con", CONS.length)
+              .join("") + mais("con", lista.length)
           : '<p class="vazio">Nenhuma lista consolidada ainda. Ao tocar em Consolidar na aba Compra, a lista vem para cá.</p>';
       }
       $("conL").onclick = (e) => {
@@ -7700,8 +8178,10 @@
             () => prompt("Copie o texto:", t),
           );
         } else if (
+          b.dataset.a === "del" &&
+          podeFinEd() &&
           confirm(
-            'Apagar "' + c.nome + '" dos Consolidados? O estoque não muda.',
+            'Apagar "' + c.nome + '" dos Consolidados?\n\nEla sai também do Financeiro: as vendas dessa lista deixam de contar. O estoque não muda.',
           )
         ) {
           CONS = CONS.filter((x) => x.id !== c.id);
@@ -8163,7 +8643,7 @@
             : `<span class="wn">${d < 0 ? "faltou" : "sobrou"} ${fmt(Math.abs(d))} ${AB[x.u]}</span>`;
       };
       const SEL = new Set(),
-        LIM = { cp: 8, cf: 8, con: 8 }; // SEL = conferidas marcadas para o PDF; LIM = quantas linhas mostrar de cada lista
+        LIM = { cp: 8, cf: 8, con: 10 }; // SEL = conferidas marcadas para o PDF; LIM = quantas linhas mostrar de cada lista
       const mais = (k, tot) =>
         tot > LIM[k]
           ? `<button class="mais" data-m="${k}">Ver mais (${tot - LIM[k]})</button>`
@@ -8233,7 +8713,7 @@
       $("app").addEventListener("click", (e) => {
         const b = e.target.closest("button[data-m]");
         if (b) {
-          LIM[b.dataset.m] += 8;
+          LIM[b.dataset.m] += b.dataset.m === "con" ? 10 : 8;
           render();
         }
       }); // "Ver mais"
