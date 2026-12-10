@@ -2074,6 +2074,16 @@
           color: var(--ac);
         }
       }
+      .medMais {
+        width: 100%;
+        margin-top: 6px;
+      }
+      #apl .sv[hidden],
+      #med .sv[hidden],
+      #spl .sv[hidden],
+      #cxl .sv[hidden] {
+        display: none;
+      }
 </style>
   </head>
   <body>
@@ -6296,6 +6306,38 @@
         abasArrumar.t = setTimeout(abasArrumar, 120);
       });
 
+      // ---------- Medidas: listas grandes ficam recolhidas ----------
+      // Cada lista (Apelidos, Medida padrão, Sempre perguntar, Caixa) mostra as 5 primeiras
+      // e um botão "Ver todas (n)". O que foi aberto continua aberto ao redesenhar.
+      const MED_MOSTRA = 5,
+        medAbertas = new Set();
+      function medRecolher() {
+        for (const id of ["apl", "med", "spl", "cxl"]) if ($(id)) medRecolher1(id);
+      }
+      document.addEventListener("click", (e) => {
+        const b = e.target.closest("button[data-mm]");
+        if (!b) return;
+        const id = b.dataset.mm;
+        if (medAbertas.has(id)) medAbertas.delete(id);
+        else medAbertas.add(id);
+        medRecolher1(id);
+      });
+      // recolhe/abre uma lista
+      function medRecolher1(id) {
+        const box = $(id);
+        box.querySelectorAll(".medMais").forEach((x) => x.remove());
+        const linhas = [...box.children].filter((x) => x.classList.contains("sv")),
+          aberta = medAbertas.has(id);
+        if (linhas.length <= MED_MOSTRA) return linhas.forEach((x) => (x.hidden = false));
+        linhas.forEach((x, i) => (x.hidden = !aberta && i >= MED_MOSTRA));
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "mais medMais";
+        b.dataset.mm = id;
+        b.textContent = aberta ? "Mostrar menos" : `Ver todas (${linhas.length})`;
+        box.appendChild(b);
+      }
+
       function toast(m) {
         const t = $("toast");
         t.textContent = m;
@@ -6554,6 +6596,7 @@
         if ($("app").dataset.t === "fin" || $("app").dataset.d === "fin") renderFin();
         renderConf();
         renderMed();
+        medRecolher();
         renderEst();
         renderResumo();
         renderCons();
