@@ -2214,6 +2214,69 @@
         opacity: 0.7;
         background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.18) 0 4px, transparent 4px 8px);
       }
+      /* dia da lista, Fechar lista e entregas pendentes */
+      #dlB {
+        font-size: 12.5px;
+        margin-left: 6px;
+      }
+      .dlIn {
+        position: absolute;
+        opacity: 0;
+        width: 1px;
+        height: 1px;
+      }
+      .dlIn:not([hidden]) {
+        position: static;
+        opacity: 1;
+        width: auto;
+        height: auto;
+      }
+      .paC {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 10px;
+        margin-bottom: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      #fechaDlg {
+        width: min(560px, 96vw);
+        max-height: 90vh;
+        overflow-y: auto;
+      }
+      .fcC {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 8px 10px;
+        margin: 0 0 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .fcC label {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+        font-size: 14px;
+      }
+      .fnLk {
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .cpDlL {
+        font-size: 13.5px;
+        color: var(--mut);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .cpDlL select {
+        min-height: 32px;
+        padding: 2px 6px;
+      }
 </style>
   </head>
   <body>
@@ -2984,7 +3047,7 @@
             <p class="hint">
               Ao colar, confirme cada cliente. Depois, ao salvar, o pedido entra
               na lista atual e esta caixa fica limpa para o próximo. Tudo
-              continua na mesma lista até Consolidar (etapa 5) ou Descartar lista.
+              continua na mesma lista até Fechar lista (etapa 5) ou Descartar lista.
             </p>
           </div>
           <details class="card" open>
@@ -2998,7 +3061,7 @@
         </section>
         <section>
           <div class="rtabs">
-            <button data-t="pre">2 Preços</button
+            <button data-t="pre">2 Preço de venda</button
             ><button data-t="buy" aria-current="true">
               3 Comprar<i id="bP2"></i></button
             ><button data-t="cmp">4 Conferir<i id="bC2"></i></button
@@ -3018,7 +3081,7 @@
                   <button id="iniC" class="pri">Iniciar compra</button
                   ><button id="pdf">Gerar PDF</button
                   ><button id="zerar" hidden>Zerar lista</button
-                  ><button id="cons" hidden>Consolidar</button>
+                  ><button id="cons" hidden>Fechar lista</button>
                 </div>
               </div>
               <p class="hint" style="margin: 0 0 6px">
@@ -3048,7 +3111,7 @@
                 </li>
                 <li>Toque em <b>Fechar este fornecedor</b>.</li>
               </ol>
-              <div class="fnLk"><button id="fornAbrir" type="button" class="lnkB">Ver fornecedores cadastrados</button></div>
+              <div class="fnLk"><label class="cpDlL">Da lista de <select id="cpDl" aria-label="Esta compra é da lista de qual dia"></select></label><button id="fornAbrir" type="button" class="lnkB">Ver fornecedores cadastrados</button></div>
               <div class="add">
                 <input id="cpC" placeholder="Quem comprou (ex: João)" /><input
                   id="cpF"
@@ -3102,9 +3165,10 @@
               <div class="row" style="gap: 6px">
                 <button id="romaneio" type="button">Romaneio (PDF)</button
                 ><button id="listaEnt" type="button">Lista de entregas (PDF)</button
-                ><button id="cliFechar" class="pri" type="button">Consolidar</button>
+                ><button id="cliFechar" class="pri" type="button">Fechar lista</button>
               </div>
             </div>
+            <div id="pendAnt"></div>
             <div id="pend2"></div>
             <div id="pendCli"></div>
             <div id="cli" class="grid"></div>
@@ -3283,7 +3347,7 @@
     <div class="sheet" id="sheet" hidden>
       <div class="sg">
         <button data-t="in" aria-current="true">1 Pedidos</button
-        ><button data-t="pre">2 Preços</button
+        ><button data-t="pre">2 Preço de venda</button
         ><button data-t="buy">3 Comprar<i id="bP"></i></button
         ><button data-t="cmp">4 Conferir<i id="bC"></i></button
         ><button data-t="cli">5 Entregar</button
@@ -4497,7 +4561,7 @@
 
       function renderCli(cl) {
         const modo = modoCli();
-        $("cliTit").textContent = modo === "precos" ? "2 · Preços por cliente" : "5 · Entregar";
+        $("cliTit").textContent = modo === "precos" ? "2 · Preço de venda por cliente" : "5 · Entregar";
         $("romaneio").style.display = modo === "precos" ? "" : "none";
         $("listaEnt").style.display = modo === "entrega" ? "" : "none";
         $("cliFechar").style.display =
@@ -4632,7 +4696,7 @@
             .map((x) => x.html)
             .join("") ||
           (modo === "entrega"
-            ? '<p class="vazio">Todos os clientes foram resolvidos. Agora é só Consolidar.</p>'
+            ? '<p class="vazio">Todos os clientes foram resolvidos. Agora é só Fechar lista.</p>'
             : '<p class="vazio">Todos os clientes já foram resolvidos.</p>');
         const feitos = cartoes.filter((x) => x.feito);
         $("cliFeitos").innerHTML = feitos.map((x) => x.html).join("");
@@ -6161,17 +6225,19 @@
             tot += q * v;
           }
         }
-        return { t: c.t || c.id, f: cap(fornLimpo(c.f) || "A informar"), tot: rr(tot), sp, its };
+        // t = dia da lista da compra (dl); compra antiga sem dl: o dia em que foi feita. h = hora real
+        return { t: c.dl ? diaT(c.dl) : c.t || c.id, h: c.t || c.id, f: cap(fornLimpo(c.f) || "A informar"), tot: rr(tot), sp, its };
       }
       // lista aberta agora (ainda não consolidada)
       function finAberta() {
         const v = finVendas(lin().join("\n"), pdiaLer(), lj(K.ent, {}), corLer());
-        const ult = CONS.length ? CONS[0].t || CONS[0].id : 0;
+        const ult = CONS.length ? CONS[0].t || CONS[0].id : 0,
+          dl = dataLista();
         let ct = 0,
           cs = 0,
           n = 0;
         for (const c of COMP)
-          if ((c.t || c.id) > ult) {
+          if (c.dl ? c.dl === dl : (c.t || c.id) > ult) {
             const s = finCompra(c);
             ct += s.tot;
             cs += s.sp;
@@ -6187,16 +6253,17 @@
         const idsL = new Set(CONS.map((c) => String(c.id))),
           minL = CONS.reduce((m, c) => Math.min(m, c.t || c.id), Infinity);
         for (const c of CONS) {
-          if (a.listas[c.id] && a.listas[c.id].vs === FIN_VS) continue; // resumo antigo (sem produtos por cliente): refaz
+          const x0 = a.listas[c.id];
+          if (x0 && x0.vs === FIN_VS && (x0.rv || 0) === (c.rev || 0)) continue; // refaz: resumo antigo ou lista mudou depois (entrega pendente)
           const pd = jsonOu(c.pdia, {}),
             v = finVendas(c.texto, (pd && pd.c) || {}, jsonOu(c.ent, {}), c.cor ? jsonOu(c.cor, null) : null);
-          a.listas[c.id] = { t: c.t || c.id, nome: c.nome || "", ...v };
+          a.listas[c.id] = { t: c.dl ? diaT(c.dl) : c.t || c.id, h: c.t || c.id, rv: c.rev || 0, nome: c.nome || "", ...v };
         }
-        for (const [id, x] of Object.entries(a.listas)) if (x.t >= minL && !idsL.has(id)) delete a.listas[id];
+        for (const [id, x] of Object.entries(a.listas)) if ((x.h || x.t) >= minL && !idsL.has(id)) delete a.listas[id];
         const idsC = new Set(COMP.map((c) => String(c.id))),
           minC = COMP.reduce((m, c) => Math.min(m, c.t || c.id), Infinity);
         for (const c of COMP) a.compras[c.id] = finCompra(c);
-        for (const [id, x] of Object.entries(a.compras)) if (x.t >= minC && !idsC.has(id)) delete a.compras[id];
+        for (const [id, x] of Object.entries(a.compras)) if ((x.h || x.t) >= minC && !idsC.has(id)) delete a.compras[id];
         const corte = Date.now() - FIN_DIAS_MAX * 864e5;
         for (const g of [a.listas, a.compras]) for (const [id, x] of Object.entries(g)) if (x.t < corte) delete g[id];
         return finGravar(a);
@@ -6269,11 +6336,11 @@
           dentro = (x) => x.t >= ini && x.t < fim;
         const listas = Object.values(a.listas).filter(dentro),
           compras = Object.values(a.compras).filter(dentro).sort((x, y) => x.t - y.t);
-        const agora = Date.now();
+        const tAb = diaT(dataLista()); // a lista aberta conta no dia de trabalho dela
         let aberta = null;
-        if (agora >= ini && agora < fim) {
+        if (tAb >= ini && tAb < fim) {
           const v = finVendas(lin().join("\n"), pdiaLer(), lj(K.ent, {}), corLer());
-          if (Object.keys(v.cli).length) listas.push((aberta = { t: agora, nome: (nomeLista || "Lista") + " (aberta)", aberta: true, ...v }));
+          if (Object.keys(v.cli).length) listas.push((aberta = { t: tAb, nome: (nomeLista || "Lista") + " (aberta)", aberta: true, ...v }));
         }
         listas.sort((x, y) => x.t - y.t);
         const V = rr(listas.reduce((s2, x) => s2 + x.tot, 0)),
@@ -6403,7 +6470,8 @@
           per = finPeriodo(),
           d = finDados(per.ini, per.fim),
           resA = rr(ab.tot - ab.ct),
-          atual = per.fim > Date.now(); // período de agora: não tem "próximo"
+          limite = Math.max(Date.now(), diaT(dataLista())), // a lista aberta pode ser de amanhã
+          atual = per.fim > limite; // período de agora: não tem "próximo"
         let h = "";
         // lista aberta
         h +=
@@ -6421,7 +6489,7 @@
           h +=
             `<div class="fnNav"><button type="button" data-fn="-1" aria-label="Período anterior">‹</button>` +
             (finModo === "dia"
-              ? `<input type="date" id="finData" value="${new Date(per.ini).toLocaleDateString("sv-SE")}" max="${new Date().toLocaleDateString("sv-SE")}" aria-label="Escolher o dia">`
+              ? `<input type="date" id="finData" value="${new Date(per.ini).toLocaleDateString("sv-SE")}" max="${isoDia(limite)}" aria-label="Escolher o dia">`
               : `<b>${esc(per.rot)}</b>`) +
             `<button type="button" data-fn="1" aria-label="Próximo período"${atual ? " disabled" : ""}>›</button></div>`;
         h +=
@@ -6640,11 +6708,11 @@
           h += CP.slice()
             .reverse()
             .map((c) => {
-              const t = new Date(c.t),
+              const t = new Date(c.h || c.t),
                 itens = Object.values(c.its || {})
                   .map((o) => `${fmt(rr(o.q + (o.qs || 0)))} ${un(o.u)} ${o.n}`)
                   .join(" · ");
-              return `<div class="fnLi"><span>${dd(c.t)} ${t.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}<small class="mut"> · ${esc(itens)}</small></span><b>${brl(c.tot)}${c.sp ? ` <small class="neg">+${c.sp} sem preço</small>` : ""}</b></div>`;
+              return `<div class="fnLi"><span>${dd(c.h || c.t)} ${t.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}<small class="mut"> · ${esc(itens)}</small></span><b>${brl(c.tot)}${c.sp ? ` <small class="neg">+${c.sp} sem preço</small>` : ""}</b></div>`;
             })
             .join("");
         } else {
@@ -6822,6 +6890,284 @@
         );
       })();
 
+
+      // =====================================================================
+      // Dia da lista (dia de trabalho) e entregas que ficam para depois
+      // =====================================================================
+      // A lista começa num dia (pedidos e preço de venda, às vezes à noite) e termina no outro
+      // (compra, entrega, fechar). Para o Financeiro, tudo da lista conta num dia só: o dia de trabalho.
+      //   K.dl = {lid, d: "AAAA-MM-DD"}  (vale só para a lista atual; sem escolha, usa a regra das 14h)
+      K.dl = "pedidos-ceasa-lista-data";
+      const DL_CORTE = 14; // lista começada a partir das 14h é do dia seguinte
+      const isoDia = (d) => new Date(d).toLocaleDateString("sv-SE"); // AAAA-MM-DD no fuso do celular
+      const diaT = (s) => {
+        const [y, m, d] = String(s).split("-").map(Number);
+        return +new Date(y, m - 1, d, 12); // meio-dia: longe da virada do dia
+      };
+      const diaTxt = (s) => {
+        const [, m, d] = String(s).split("-");
+        return d + "/" + m;
+      };
+      function dlPadrao(lid) {
+        const d = new Date(+lid || Date.now());
+        if (d.getHours() >= DL_CORTE) d.setDate(d.getDate() + 1);
+        return isoDia(d);
+      }
+      function dataLista() {
+        const lid = lget(K.lid) || "",
+          x = lj(K.dl, null);
+        if (x && x.lid === lid && /^\d{4}-\d{2}-\d{2}$/.test(x.d)) return x.d;
+        return dlPadrao(lid);
+      }
+      function dataListaMudar(d) {
+        lset(K.dl, JSON.stringify({ lid: lget(K.lid) || "", d }));
+      }
+      // botão "dia 10/12" ao lado do nome da lista: toque para trocar o dia
+      function dlMostrar() {
+        let b = $("dlB");
+        if (!b) {
+          b = document.createElement("button");
+          b.id = "dlB";
+          b.type = "button";
+          b.className = "lnkB";
+          b.title = "Dia de trabalho desta lista (toque para trocar)";
+          const inp = document.createElement("input");
+          inp.type = "date";
+          inp.id = "dlIn";
+          inp.className = "dlIn";
+          inp.setAttribute("aria-label", "Dia de trabalho da lista");
+          $("nome").after(b, inp);
+          b.onclick = () => {
+            inp.value = dataLista();
+            try {
+              inp.showPicker();
+            } catch (e) {
+              inp.hidden = false;
+              inp.focus();
+            }
+          };
+          inp.onchange = () => {
+            if (!inp.value) return;
+            dataListaMudar(inp.value);
+            inp.hidden = true;
+            render();
+            toast("Esta lista conta no dia " + diaTxt(inp.value));
+          };
+          inp.hidden = true;
+        }
+        b.textContent = "dia " + diaTxt(dataLista());
+      }
+
+      // ---------- entregas que ficam para depois (de listas já fechadas) ----------
+      //   K.pend = {id: {cli, ck, lista (id do consolidado), dl, nl (nome da lista), em,
+      //                  it: {"produto|unidade": {n, u, q, mv: [{k, n, u, q}]}}}}
+      //   mv = o que sai do estoque quando entregar (já convertido para a unidade do estoque).
+      //   A venda já contou no dia da lista; aqui só falta entregar (ou desistir).
+      K.pend = "pedidos-ceasa-entregas-pendentes";
+      const pendLer = () => lj(K.pend, {});
+      const pendSalvar = (p) => lset(K.pend, JSON.stringify(p));
+      // o que falta entregar de um cliente da lista atual
+      function faltaDoCliente(c) {
+        const st = estadoCli(c),
+          it = {};
+        for (const [k, x] of st.it) {
+          if (!(x.falta > 0)) continue;
+          const i0 = c.itens.find((y) => puK(y) === k) || {};
+          it[k] = {
+            n: i0.produto || k.split("|")[0],
+            u: i0.un || k.split("|")[1],
+            q: x.falta,
+            mv: [...paraEstoque(c, k, x.falta / x.tot)].map(([ke, y]) => ({ k: ke, n: y.n, u: y.u, q: y.q })),
+          };
+        }
+        return it;
+      }
+      const itensTxt = (it) =>
+        Object.values(it)
+          .map((x) => `${fmt(x.q)} ${AB[x.u] || x.u} ${x.n}`)
+          .join(", ");
+      // quanto as entregas pendentes precisam do estoque (entra no "Falta comprar" da lista atual)
+      function pendEstoque() {
+        const m = new Map();
+        for (const p of Object.values(pendLer()))
+          for (const x of Object.values(p.it || {}))
+            for (const y of x.mv || []) {
+              const z = m.get(y.k) || { n: y.n, u: y.u, q: 0 };
+              z.q = r2(z.q + y.q);
+              m.set(y.k, z);
+            }
+        return m;
+      }
+      // chamado no render(): soma as entregas pendentes na lista de compra
+      function aplicarPendentes(L) {
+        for (const [k, z] of pendEstoque()) {
+          const r = L.rows.find((x) => sem(x.p) + "|" + x.un === k);
+          if (r) {
+            r.total = r2(r.total + z.q);
+            r.pendAnt = z.q;
+            r.conta += ` + ${fmt(z.q)} de entrega pendente`;
+          } else L.rows.push({ so: true, p: z.n, un: z.u, total: z.q, pendAnt: z.q, conta: `${fmt(z.q)} ${AB[z.u] || z.u} de entrega pendente`, tab: false });
+        }
+      }
+      // ao fechar a lista: guarda quem fica para entregar depois
+      function pendCriar(clientes, consId, dl, nl) {
+        const p = pendLer();
+        for (const c of clientes) {
+          const it = faltaDoCliente(c);
+          if (!Object.keys(it).length) continue;
+          p["p" + consId + "-" + cliK(c)] = { cli: c.nome, ck: cliK(c), lista: consId, dl, nl, em: Date.now(), it };
+        }
+        pendSalvar(p);
+      }
+      // grava no consolidado o que aconteceu depois (para Reabrir e para o Financeiro)
+      function pendNoConsolidado(p, tipo) {
+        const c = CONS.find((x) => x.id === p.lista);
+        if (!c) return;
+        const ent = jsonOu(c.ent, {}),
+          rec = ent[p.ck] && !ehLegado(ent[p.ck]) ? ent[p.ck] : (ent[p.ck] = { it: {} }),
+          g = Date.now();
+        for (const [k, x] of Object.entries(p.it)) {
+          const r = rec.it[k] || (rec.it[k] = { ev: [], nao: 0 });
+          if (tipo === "nao") {
+            r.nao = r2((r.nao || 0) + x.q);
+            r.naoPor = quem();
+            r.naoEm = g;
+          } else (r.ev = r.ev || []).push({ g, q: x.q, por: quem(), em: g, mv: x.mv.map((y) => ({ ...y, d: -y.q })) });
+        }
+        c.ent = JSON.stringify(ent);
+        c.rev = (c.rev || 0) + 1; // o Financeiro refaz o resumo dessa lista
+        salvarCons();
+      }
+      function pendEntregar(id) {
+        const P = pendLer(),
+          p = P[id];
+        if (!p) return;
+        const need = new Map();
+        for (const x of Object.values(p.it)) for (const y of x.mv) need.set(y.k, { ...y, q: r2((need.get(y.k)?.q || 0) + y.q) });
+        const faltas = [];
+        for (const [k, y] of need) {
+          const e = get(ES, k),
+            q = e ? e.q : 0;
+          if (q < y.q) faltas.push(`${y.n}: precisa ${fmt(y.q)} ${AB[y.u]}, estoque ${fmt(q)} ${AB[y.u]}`);
+        }
+        if (faltas.length && !confirm(`Falta estoque para entregar ${p.cli}:\n\n${faltas.join("\n")}\n\nOK = entregar mesmo assim\nCancelar = voltar`)) return;
+        const g = Date.now();
+        for (const [k, y] of need) {
+          const e = get(ES, k) || { n: y.n, u: y.u, q: 0 },
+            antes = e.q;
+          e.q = Math.max(0, r2(antes - y.q));
+          ES[k] = e;
+          mov(g, "entrega", e, r2(e.q - antes), `${p.cli}, pendente da lista de ${diaTxt(p.dl)}`);
+        }
+        pendNoConsolidado(p, "ent");
+        delete P[id];
+        pendSalvar(P);
+        salvarEst();
+        render();
+        toast(p.cli + ": entregue");
+      }
+      function pendNaoVai(id) {
+        const P = pendLer(),
+          p = P[id];
+        if (!p) return;
+        if (!confirm(`${p.cli} não vai mais receber ${itensTxt(p.it)}?\n\nSai do Financeiro do dia ${diaTxt(p.dl)} e o estoque não muda.`)) return;
+        pendNoConsolidado(p, "nao");
+        delete P[id];
+        pendSalvar(P);
+        render();
+        toast(p.cli + ": não vai mais");
+      }
+      // cartões das entregas pendentes, no topo do passo 5
+      function renderPendAnt() {
+        const box = $("pendAnt");
+        if (!box) return;
+        if (modoCli() !== "entrega") return void (box.innerHTML = ""); // só no passo 5
+        const lista = Object.entries(pendLer()).sort((a, b) => a[1].em - b[1].em),
+          mexe = pode("editar", "entregas");
+        box.innerHTML = lista.length
+          ? `<h3 class="sub">Entregas pendentes de listas fechadas (${lista.length})</h3>` +
+            lista
+              .map(
+                ([id, p]) =>
+                  `<div class="paC" data-pid="${esc(id)}"><div><b>${esc(p.cli)}</b> <span class="mut">pendente da lista de ${diaTxt(p.dl)}</span></div>` +
+                  `<div class="mut">${esc(itensTxt(p.it))}</div>` +
+                  (mexe ? `<div class="bar2"><button type="button" class="pri" data-pa="ent">Entregue</button><button type="button" data-pa="nao">Não vai mais</button></div>` : "") +
+                  `</div>`,
+              )
+              .join("")
+          : "";
+      }
+      document.addEventListener("click", (e) => {
+        const b = e.target.closest("#pendAnt button[data-pa]");
+        if (!b) return;
+        const id = b.closest("[data-pid]").dataset.pid;
+        if (b.dataset.pa === "ent") pendEntregar(id);
+        else pendNaoVai(id);
+      });
+      // Reabrir uma lista fechada: as pendências dela voltam a ser da lista (saem daqui)
+      function pendDaListaSair(consId) {
+        const P = pendLer();
+        let m = false;
+        for (const [id, p] of Object.entries(P)) if (p.lista === consId) delete P[id], (m = true);
+        if (m) pendSalvar(P);
+      }
+
+      // ---------- Fechar lista: o que fazer com quem ainda não recebeu ----------
+      // Devolve uma Promise com [{c, op}] (op: "depois" | "nao" | "saiu") ou null se cancelar.
+      function fecharEscolher(clientes) {
+        let d = $("fechaDlg");
+        if (!d) {
+          d = document.createElement("dialog");
+          d.id = "fechaDlg";
+          document.body.appendChild(d);
+        }
+        d.innerHTML =
+          `<h2 style="margin:0 0 4px;font-size:17px">Fechar lista</h2>` +
+          `<p class="mut" style="margin:0 0 10px">Estes clientes ainda não receberam tudo. Escolha o que fazer com cada um.</p>` +
+          clientes
+            .map(
+              (c, i) =>
+                `<fieldset class="fcC"><legend><b>${esc(c.nome)}</b></legend><div class="mut">${esc(itensTxt(faltaDoCliente(c)))}</div>` +
+                `<label><input type="radio" name="fc${i}" value="depois" checked> Entrega depois (fica pendente, a venda conta no dia ${diaTxt(dataLista())})</label>` +
+                `<label><input type="radio" name="fc${i}" value="nao"> Não vai mais (não cobra, o estoque não muda)</label>` +
+                `<label><input type="radio" name="fc${i}" value="saiu"> Já saiu (desconta do estoque agora)</label></fieldset>`,
+            )
+            .join("") +
+          `<div class="bar2" style="margin-top:10px"><button type="button" class="pri" data-fc="ok">Fechar lista</button><button type="button" data-fc="">Cancelar</button></div>`;
+        return new Promise((ok) => {
+          const fim = (v) => {
+            d.onclick = null;
+            d.oncancel = null;
+            if (d.open) d.close();
+            ok(v);
+          };
+          d.onclick = (e) => {
+            const b = e.target.closest("button[data-fc]");
+            if (!b) return;
+            if (!b.dataset.fc) return fim(null);
+            fim(clientes.map((c, i) => ({ c, op: (d.querySelector(`input[name="fc${i}"]:checked`) || {}).value || "depois" })));
+          };
+          d.oncancel = (e) => {
+            e.preventDefault();
+            fim(null);
+          };
+          d.showModal();
+        });
+      }
+      // aplica as escolhas de "Já saiu" e "Não vai mais"; devolve os clientes que ficam para depois (ou null se parou)
+      function fecharAplicar(esc2) {
+        const depois = [];
+        for (const { c, op } of esc2) {
+          const st = estadoCli(c),
+            lista = [...st.it].filter(([, x]) => x.falta > 0);
+          if (op === "saiu") {
+            if (!entregarItens(c, lista.map(([k, x]) => ({ k, q: x.falta, nao: 0 })), "")) return null;
+          } else if (op === "nao") entregarItens(c, lista.map(([k, x]) => ({ k, q: 0, nao: x.falta })), "");
+          else depois.push(c);
+        }
+        return depois;
+      }
+
       function toast(m) {
         const t = $("toast");
         t.textContent = m;
@@ -6832,7 +7178,7 @@
       // data-t = aba do celular; data-d = aba da direita no computador
       const NOMES = {
         in: "1 Pedidos",
-        pre: "2 Preços",
+        pre: "2 Preço de venda",
         buy: "3 Comprar",
         cmp: "4 Conferir",
         cli: "5 Entregar",
@@ -6886,6 +7232,7 @@
         lset(K.c, n);
         lset(K.n, nomeLista);
         $("nome").textContent = nomeLista;
+        dlMostrar();
         if (!lin().join("").trim() && Object.keys(PD).length) {
           PD = {}; // lista vazia (Nova lista, Zerar, Consolidar): esquece as decisões
           lset(K.pd, "{}");
@@ -6894,6 +7241,7 @@
         const { cl, duv } = parse(lin().join("\n")),
           L = lista(clCompra(cl)); // combos (casadinho) entram na compra como as partes
         aplicarEntregues(L);
+        aplicarPendentes(L); // entregas pendentes de listas fechadas também precisam de estoque
         ultima = L;
         ultimaCl = cl;
         ultimaDuv = duv;
@@ -7075,6 +7423,7 @@
               : "")
           : '<p class="vazio">Salve o primeiro pedido para montar a lista de compra.</p>';
         renderCli(cl);
+        renderPendAnt();
         abasArrumar();
         finAgendar();
         if ($("app").dataset.t === "fin" || $("app").dataset.d === "fin") renderFin();
@@ -7205,7 +7554,7 @@
         } // tela já vazia (ex.: depois de Consolidar): só começa uma lista nova
         if (
           !confirm(
-            "Descartar a lista atual?\n\nEla NÃO é consolidada e o estoque não muda. Fica guardada no Histórico, de onde dá para reabrir.\n\nPara terminar a rodada normalmente, use Consolidar na etapa 5.",
+            "Descartar a lista atual?\n\nEla NÃO é consolidada e o estoque não muda. Fica guardada no Histórico, de onde dá para reabrir.\n\nPara terminar a rodada normalmente, use Fechar lista na etapa 5.",
           )
         )
           return;
@@ -7932,6 +8281,7 @@
             its: [],
             st: "ag",
             auto: true,
+            dl: dataLista(),
           };
           COMP.unshift(c);
         }
@@ -7993,25 +8343,31 @@
       };
       // Consolidar (aba Compra): desconta do estoque tudo que está na lista atual (sem passar de zero).
       // Se faltar estoque de algum produto, avisa qual é e deixa voltar para adicionar o estoque.
-      $("cons").onclick = () => {
+      $("cons").onclick = async () => {
+        // quem ainda não recebeu tudo: entrega depois (fica pendente), não vai mais ou já saiu
+        let depois = [];
         const naoResolvidos = clientesSemEntrega();
         if (naoResolvidos.length) {
-          alert(
-            "Ainda não dá para consolidar. Falta marcar Entregue ou Não entregue em:\n\n" +
-              naoResolvidos.slice(0, 15).join("\n") +
-              (naoResolvidos.length > 15 ? "\n… e mais " + (naoResolvidos.length - 15) : ""),
-          );
-          aba("cli");
-          return;
+          const cls = [...ultimaCl.values()].filter((c) => naoResolvidos.includes(c.nome));
+          const esc2 = await fecharEscolher(cls);
+          if (!esc2) return;
+          depois = fecharAplicar(esc2);
+          if (!depois) return;
+          render();
         }
-        if (!ultima || !ultima.rows.length) {
+        // o que fica para entregar depois não sai do estoque agora
+        const pendNovo = new Map();
+        for (const c of depois)
+          for (const x of Object.values(faltaDoCliente(c))) for (const y of x.mv) pendNovo.set(y.k, r2((pendNovo.get(y.k) || 0) + y.q));
+        const proprio = (r) => r2(r.total - (r.pendAnt || 0) - (pendNovo.get(sem(r.p) + "|" + r.un) || 0));
+        if (!ultima || !lin().join("").trim()) {
           toast("Não há pedido para consolidar");
           return;
         }
         const tx = lin().join("\n").trim(),
           falta = ultima.rows
             .map((r) => ({ r, l: liq(r) }))
-            .filter((x) => x.l.q < x.r.total);
+            .filter((x) => proprio(x.r) > 0 && x.l.q < proprio(x.r));
         let msg = "";
         if (lget(K.cs) === tx)
           msg += "ESTA LISTA JÁ FOI CONSOLIDADA antes.\n\n";
@@ -8054,11 +8410,13 @@
         const g = Date.now(),
           rr = [];
         for (const r of ultima.rows) {
+          if (r.so) continue; // linha só de entrega pendente de lista anterior
           const k = sem(r.p) + "|" + r.un,
+            tot = Math.max(0, proprio(r)),
             x = get(ES, k) || { n: r.p, u: r.un, q: 0 },
             antes = x.q,
-            falt = r2(r.total - antes);
-          x.q = Math.max(0, r2(antes - r.total));
+            falt = r2(tot - antes);
+          x.q = Math.max(0, r2(antes - tot));
           ES[k] = x;
           mov(
             g,
@@ -8071,7 +8429,7 @@
             k,
             n: r.p,
             u: r.un,
-            pedido: r.total,
+            pedido: tot,
             antes,
             falt: Math.max(0, falt),
             d: r2(x.q - antes),
@@ -8089,7 +8447,9 @@
           pdia: lget(K.pdia) || "{}",
           ent: lget(K.ent) || "{}",
           cor: JSON.stringify(corLer()),
+          dl: dataLista(), // dia de trabalho (o Financeiro conta a lista nesse dia)
         });
+        pendCriar(depois, g, dataLista(), nomeLista); // quem fica para entregar depois
         lset(K.cs, tx);
         $("txt").value = "";
         limparDia();
@@ -8099,7 +8459,7 @@
         salvarCons();
         render();
         aba("con");
-        toast("Consolidado: estoque atualizado e lista guardada");
+        toast(depois.length ? `Lista fechada. ${depois.length} entrega(s) ficaram pendentes no passo 5.` : "Lista fechada: estoque atualizado e lista guardada");
       };
       // Reabrir um consolidado: devolve ao estoque o que foi descontado e traz a lista de volta para a Compra
       function reabrir(c) {
@@ -8129,6 +8489,8 @@
         $("txt").value = c.texto;
         lset(K.lid, c.lid || "");
         lset(K.ent, c.ent || "{}");
+        pendDaListaSair(c.id);
+        if (c.dl) lset(K.dl, JSON.stringify({ lid: c.lid || "", d: c.dl }));
         if (pode("editar", "precos")) lset(K.pdia, c.pdia || "{}");
         nomeLista = c.nome;
         lset(K.cs, "");
@@ -8171,7 +8533,7 @@
                 );
               })
               .join("") + mais("con", lista.length)
-          : '<p class="vazio">Nenhuma lista consolidada ainda. Ao tocar em Consolidar na aba Compra, a lista vem para cá.</p>';
+          : '<p class="vazio">Nenhuma lista consolidada ainda. Ao tocar em Fechar lista (etapa 5), a lista vem para cá.</p>';
       }
       $("conL").onclick = (e) => {
         const b = e.target.closest("button[data-a]");
@@ -8678,7 +9040,7 @@
           ? COMP.slice(0, LIM.cp)
               .map(
                 (c) =>
-                  `<div class="sv" data-id="${c.id}"><div><b>${esc(cap(c.f))}</b> <span class="mut">· ${esc(cap(c.c) || "sem comprador")} · ${dtf(c.t)}</span><div class="mut">${c.its.map((x) => fmt(x.q) + " " + AB[x.u] + " " + esc(x.p)).join(" · ")}</div>${c.st === "ag" ? '<span class="wn">aguardando conferência</span>' : '<span class="ok">conferida</span>'}</div><div><button data-a="del">Apagar</button></div></div>`,
+                  `<div class="sv" data-id="${c.id}"><div><b>${esc(cap(c.f))}</b> <span class="mut">· ${esc(cap(c.c) || "sem comprador")} · ${dtf(c.t)}${c.dl ? " · lista " + diaTxt(c.dl) : ""}</span><div class="mut">${c.its.map((x) => fmt(x.q) + " " + AB[x.u] + " " + esc(x.p)).join(" · ")}</div>${c.st === "ag" ? '<span class="wn">aguardando conferência</span>' : '<span class="ok">conferida</span>'}</div><div><button data-a="del">Apagar</button></div></div>`,
               )
               .join("") + mais("cp", COMP.length)
           : '<p class="mut">Nenhuma compra registrada ainda.</p>';
@@ -8762,7 +9124,22 @@
       $("cpU").innerHTML = Object.keys(AB)
         .map((u) => `<option value="${u}"${u === "caixa" ? " selected" : ""}>${NU(u)}</option>`)
         .join("");
+      // "Da lista de": a lista aberta e as últimas fechadas (para acertar no dia seguinte a compra de ontem)
+      function fillDl() {
+        const s = $("cpDl"),
+          atual = dataLista(),
+          dias = [[atual, diaTxt(atual) + " (lista aberta)"]];
+        for (const c of CONS) {
+          if (!c.dl || dias.some(([d]) => d === c.dl)) continue;
+          dias.push([c.dl, diaTxt(c.dl) + " (fechada)"]);
+          if (dias.length >= 6) break;
+        }
+        const antes = s.value;
+        s.innerHTML = dias.map(([d, t]) => `<option value="${d}">${t}</option>`).join("");
+        s.value = dias.some(([d]) => d === antes) ? antes : atual;
+      }
       function fillFl() {
+        fillDl();
         fornImportar();
         $("cpFl").innerHTML = fornNomes().map((f) => `<option value="${esc(f)}">`).join("");
       }
@@ -8991,7 +9368,9 @@ Ele continua em "Falta comprar".`)) return;
           f,
           its: marc.map(({ f: _f, sel: _s, pv: _p, alvo: _a, u0: _u, ja: _j, ...it }) => it),
           st: "ag",
+          dl: $("cpDl").value || dataLista(), // de qual lista (dia de trabalho) é esta compra
         });
+        $("cpDl").value = dataLista();
         if (podePC()) {
           const mapa = {};
           for (const x of marc) if (pcNum(x.pv) !== null) mapa[pcK(x.p, x.u)] = pcNum(x.pv);
