@@ -1948,8 +1948,131 @@
         padding: 6px 0;
         font-size: 13.5px;
       }
-      #fornAbrir {
-        margin: -2px 0 8px;
+      /* fornecedores: link, lista ao digitar e "você quis dizer?" */
+      .fnLk {
+        display: flex;
+        justify-content: flex-end;
+        margin: -4px 0 4px;
+      }
+      .lnkB {
+        background: none;
+        border: 0;
+        padding: 2px 0;
+        min-height: 0;
+        color: var(--ac);
+        text-decoration: underline;
+        font-size: 13.5px;
+        cursor: pointer;
+      }
+      .fnSug {
+        position: absolute;
+        z-index: 50;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+        max-height: 260px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+      }
+      .fnSug[hidden] {
+        display: none;
+      }
+      .fnSug button {
+        text-align: left;
+        border: 0;
+        border-radius: 0;
+        border-bottom: 1px solid var(--line);
+        background: none;
+        padding: 10px 12px;
+        min-height: 42px;
+        color: var(--ink);
+      }
+      .fnSug button:last-child {
+        border-bottom: 0;
+      }
+      .fnSug button:hover {
+        background: var(--acs);
+      }
+      #fornQDlg .fqB {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      #fornQDlg .fqB button {
+        width: 100%;
+        white-space: normal;
+      }
+      #cpD .cpSub {
+        font-weight: 400;
+        color: var(--mut);
+        font-size: 13px;
+      }
+      /* menu do celular: Financeiro ao lado de Consolidados (antes o último botão ocupava a linha toda) */
+      @media (max-width: 900px) {
+        .sg button:last-child {
+          grid-column: auto;
+        }
+      }
+      /* computador: abas numa linha só; o que não couber vai para "Mais ▾" */
+      @media (min-width: 901px) {
+        section:has(> .rtabs) {
+          min-width: 0; /* a coluna não estica por causa das abas */
+        }
+        .rtabs {
+          flex-wrap: nowrap;
+          gap: 6px;
+          align-items: center;
+        }
+        .rtabs button {
+          white-space: nowrap;
+          padding: 7px 11px;
+          font-size: 14px;
+          min-height: 36px;
+        }
+        .rMais {
+          position: relative;
+          display: none;
+        }
+        .rtabs.aperto .rMais {
+          display: block;
+        }
+        .rtabs.aperto .rsep ~ button[data-t] {
+          display: none !important;
+        }
+        .rMaisB[aria-current="true"] {
+          background: var(--acs);
+          color: var(--ac);
+          border-color: var(--ac);
+        }
+        .rMaisM {
+          position: absolute;
+          right: 0;
+          top: calc(100% + 4px);
+          z-index: 40;
+          min-width: 170px;
+          background: var(--card);
+          border: 1px solid var(--line);
+          border-radius: 10px;
+          box-shadow: 0 8px 22px rgba(0, 0, 0, 0.25);
+          display: flex;
+          flex-direction: column;
+          padding: 4px;
+        }
+        .rMaisM[hidden] {
+          display: none;
+        }
+        .rMaisM button {
+          text-align: left;
+          border: 0;
+          background: none;
+          color: var(--ink);
+        }
+        .rMaisM button[aria-current="true"] {
+          background: var(--acs);
+          color: var(--ac);
+        }
       }
 </style>
   </head>
@@ -2151,7 +2274,8 @@
         // junta dois textos de pedidos quando os dois só ACRESCENTARAM linhas ao mesmo texto base
         function juntar(k, local, remoto) {
           const b = base[k];
-          if (k === CHAVE_CLIENTES) return juntarCadastro(b, local, remoto);
+          if (k === CHAVE_CLIENTES || k === "pedidos-ceasa-fornecedores") return juntarCadastro(b, local, remoto);
+          if (k === "pedidos-ceasa-financeiro") return juntarFinanceiro(b, local, remoto);
           if (k !== CHAVE_PEDIDOS || typeof b !== "string") return null;
           if (typeof local !== "string" || typeof remoto !== "string") return null;
           if (!local.startsWith(b) || !remoto.startsWith(b)) return null;
@@ -2169,6 +2293,23 @@
               out = { ...R };
             for (const id in L) if (!(id in B) || !igual(L[id], B[id])) out[id] = L[id];
             for (const id in B) if (!(id in L) && igual(R[id], B[id])) delete out[id];
+            return JSON.stringify(out);
+          } catch (e) {
+            return null;
+          }
+        }
+        // Financeiro: {listas: {id: ...}, compras: {id: ...}} — junta cada parte como um cadastro
+        function juntarFinanceiro(b, local, remoto) {
+          try {
+            const B = JSON.parse(b || "{}"),
+              L = JSON.parse(local || "{}"),
+              R = JSON.parse(remoto || "{}"),
+              out = {};
+            for (const parte of ["listas", "compras"]) {
+              const j = juntarCadastro(JSON.stringify(B[parte] || {}), JSON.stringify(L[parte] || {}), JSON.stringify(R[parte] || {}));
+              if (j === null) return null;
+              out[parte] = JSON.parse(j);
+            }
             return JSON.stringify(out);
           } catch (e) {
             return null;
@@ -2767,14 +2908,14 @@
                 </li>
                 <li>Toque em <b>Fechar este fornecedor</b>.</li>
               </ol>
+              <div class="fnLk"><button id="fornAbrir" type="button" class="lnkB">Ver fornecedores cadastrados</button></div>
               <div class="add">
                 <input id="cpC" placeholder="Quem comprou (ex: João)" /><input
                   id="cpF"
-                  list="cpFl"
+                  autocomplete="off"
                   placeholder="Fornecedor (ex: Roberto)"
                 /><datalist id="cpFl"></datalist>
               </div>
-              <button id="fornAbrir" type="button">Fornecedores cadastrados</button>
               <h3 class="sub">Itens da compra</h3>
               <div id="cpD"></div>
               <div class="row" id="cpFr" style="display: none">
@@ -5445,8 +5586,10 @@
         return null;
       }
       function fornNomes() {
+        const vistos = new Set(); // dois celulares podem cadastrar o mesmo nome ao mesmo tempo
         return Object.values(fornCad())
           .map((x) => x.nome)
+          .filter((n) => !vistos.has(fornK(n)) && vistos.add(fornK(n)))
           .sort((a, b) => a.localeCompare(b, "pt-BR"));
       }
       // cadastra (se ainda não existir) e devolve o nome oficial
@@ -5477,20 +5620,6 @@
           for (const it of x.its || []) por(it.f);
         }
         if (Object.keys(c).length) fornSalvar(c);
-      }
-      // nome digitado na compra -> nome do cadastro. Nome novo: pergunta. Devolve "" se a pessoa cancelar.
-      function fornEscolher(nome) {
-        nome = fornLimpo(nome);
-        if (!fornValido(nome)) return nome;
-        const ja = fornPorNome(nome);
-        if (ja) return ja.nome;
-        if (
-          !confirm(
-            `"${cap(nome)}" não está no cadastro de fornecedores.\n\nOK = cadastrar fornecedor novo\nCancelar = voltar e escolher da lista`,
-          )
-        )
-          return "";
-        return fornCadastrar(nome);
       }
       // troca o nome do fornecedor nas compras (renomear / juntar dois)
       function fornTrocarNasCompras(de, para) {
@@ -5588,6 +5717,176 @@
         renderForn();
         d.showModal();
       }
+
+      // ---------- campo de fornecedor: lista ao digitar + "você quis dizer?" ----------
+      // Vale para o campo Fornecedor da compra e para "Comprado de quem"/fornecedor do item na Conferência.
+      // Só aceita nome do cadastro: nome que não existe abre a pergunta (parecidos, cadastrar novo ou cancelar).
+      const ehCampoForn = (el) => el && el.matches && el.matches("#cpF, input.cfF, input.cfI");
+      // distância de edição (quantas letras trocar para virar o outro nome)
+      function distNome(a, b) {
+        const m = a.length,
+          n = b.length;
+        if (Math.abs(m - n) > 3) return 99;
+        let ant = Array.from({ length: n + 1 }, (_, j) => j);
+        for (let i = 1; i <= m; i++) {
+          const cur = [i];
+          for (let j = 1; j <= n; j++) cur[j] = Math.min(ant[j] + 1, cur[j - 1] + 1, ant[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+          ant = cur;
+        }
+        return ant[n];
+      }
+      // nomes do cadastro parecidos com o digitado (até 4, o mais parecido primeiro)
+      function fornParecidos(nome) {
+        const k = fornK(nome);
+        if (!k) return [];
+        const p1 = k.split(" ")[0];
+        return fornNomes()
+          .map((n) => {
+            const kn = fornK(n),
+              d = distNome(k, kn),
+              lim = Math.max(1, Math.floor(Math.max(k.length, kn.length) * 0.3));
+            let s = d <= lim ? d : 99;
+            if (s === 99 && (kn.includes(k) || k.includes(kn)) && Math.min(k.length, kn.length) >= 3) s = 50;
+            if (s === 99 && p1.length >= 3 && kn.split(" ")[0] === p1) s = 60;
+            return { n, s };
+          })
+          .filter((x) => x.s < 99)
+          .sort((a, b) => a.s - b.s)
+          .slice(0, 4)
+          .map((x) => x.n);
+      }
+
+      // lista que abre embaixo do campo enquanto digita
+      let fornSugEl = null,
+        fornSugDe = null;
+      function fornSugFechar() {
+        if (fornSugEl) fornSugEl.hidden = true;
+        fornSugDe = null;
+      }
+      function fornSugAbrir(inp) {
+        if (!fornSugEl) {
+          fornSugEl = document.createElement("div");
+          fornSugEl.className = "fnSug";
+          fornSugEl.setAttribute("role", "listbox");
+          document.body.appendChild(fornSugEl);
+          // pointerdown (não click): escolhe antes do campo perder o foco
+          fornSugEl.addEventListener("pointerdown", (e) => {
+            const b = e.target.closest("[data-fn]");
+            if (!b || !fornSugDe) return;
+            e.preventDefault();
+            const inp2 = fornSugDe;
+            inp2.value = b.dataset.fn;
+            fornSugFechar();
+            inp2.dispatchEvent(new Event("change", { bubbles: true }));
+          });
+        }
+        fornImportar();
+        const k = fornK(inp.value),
+          todos = fornNomes(),
+          lista = (k ? todos.filter((n) => fornK(n).includes(k)).sort((a, b) => fornK(b).startsWith(k) - fornK(a).startsWith(k)) : todos).slice(0, 8);
+        if (!lista.length) {
+          fornSugFechar();
+          return;
+        }
+        fornSugDe = inp;
+        fornSugEl.innerHTML = lista.map((n) => `<button type="button" role="option" data-fn="${esc(n)}">${esc(n)}</button>`).join("");
+        const r = inp.getBoundingClientRect();
+        fornSugEl.style.left = r.left + window.scrollX + "px";
+        fornSugEl.style.top = r.bottom + window.scrollY + 2 + "px";
+        fornSugEl.style.width = Math.max(r.width, 180) + "px";
+        fornSugEl.hidden = false;
+      }
+      document.addEventListener("focusin", (e) => {
+        if (ehCampoForn(e.target)) fornSugAbrir(e.target);
+      });
+      document.addEventListener("input", (e) => {
+        if (ehCampoForn(e.target)) fornSugAbrir(e.target);
+      });
+      document.addEventListener("focusout", (e) => {
+        if (ehCampoForn(e.target)) setTimeout(() => fornSugDe === e.target && fornSugFechar(), 150);
+      });
+      document.addEventListener("keydown", (e) => {
+        if (!fornSugDe || e.target !== fornSugDe) return;
+        if (e.key === "Escape") fornSugFechar();
+        if (e.key === "Enter" && !fornSugEl.hidden) {
+          const b = fornSugEl.querySelector("[data-fn]");
+          if (b && fornK(fornSugDe.value) && !fornPorNome(fornSugDe.value)) {
+            e.preventDefault();
+            fornSugDe.value = b.dataset.fn;
+            const inp = fornSugDe;
+            fornSugFechar();
+            inp.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        }
+      });
+
+      // pergunta para nome fora do cadastro. Devolve uma Promise com o nome escolhido ("" = cancelou).
+      // A mesma pergunta aberta é reaproveitada (sair do campo e tocar em Fechar ao mesmo tempo = uma janela só).
+      let fornPerg = null;
+      function fornResolver(nome) {
+        nome = fornLimpo(nome);
+        if (!fornValido(nome)) return Promise.resolve(nome);
+        const ja = fornPorNome(nome);
+        if (ja) return Promise.resolve(ja.nome);
+        if (fornPerg && fornPerg.k === fornK(nome)) return fornPerg.p;
+        let d = $("fornQDlg");
+        if (!d) {
+          d = document.createElement("dialog");
+          d.id = "fornQDlg";
+          document.body.appendChild(d);
+        }
+        const par = fornParecidos(nome),
+          novo = cap(nome);
+        d.innerHTML =
+          `<h2 style="margin:0 0 6px;font-size:17px">${par.length ? "Você quis dizer?" : "Fornecedor novo"}</h2>` +
+          `<p class="mut" style="margin:0 0 10px">"${esc(novo)}" não está no cadastro de fornecedores.</p>` +
+          `<div class="fqB">` +
+          par.map((n) => `<button type="button" class="pri" data-q="${esc(n)}">${esc(n)}</button>`).join("") +
+          `<button type="button" data-q="+novo"${par.length ? "" : ' class="pri"'}>${par.length ? "É novo: cadastrar" : "Cadastrar"} "${esc(novo)}"</button>` +
+          `<button type="button" data-q="">Cancelar</button></div>`;
+        const p = new Promise((ok) => {
+          const fim = (v) => {
+            fornPerg = null;
+            d.onclick = null;
+            d.oncancel = null;
+            if (d.open) d.close();
+            ok(v);
+          };
+          d.onclick = (e) => {
+            const b = e.target.closest("button[data-q]");
+            if (!b) return;
+            const q = b.dataset.q;
+            fim(q === "+novo" ? fornCadastrar(nome) : q);
+          };
+          d.oncancel = (e) => {
+            e.preventDefault();
+            fim("");
+          };
+        });
+        fornPerg = { k: fornK(nome), p };
+        fornSugFechar();
+        d.showModal();
+        return p;
+      }
+      // saiu do campo com um nome que não está no cadastro: pergunta na hora
+      document.addEventListener("change", async (e) => {
+        const inp = e.target;
+        if (!ehCampoForn(inp)) return;
+        const v = fornLimpo(inp.value);
+        if (!fornValido(v)) return;
+        const ja = fornPorNome(v);
+        if (ja) {
+          if (inp.value !== ja.nome) {
+            inp.value = ja.nome; // mesmo nome escrito diferente (maiúscula, acento): usa o do cadastro
+            if (inp.id !== "cpF") inp.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          return;
+        }
+        const r = await fornResolver(v);
+        if (fornLimpo(inp.value) !== v) return; // a pessoa já mudou o campo
+        inp.value = r;
+        if (inp.id !== "cpF") inp.dispatchEvent(new Event("change", { bubbles: true }));
+      });
 
       // =====================================================================
       // Financeiro (só quem está na lista FINANCEIRO do Codigo.gs)
@@ -5942,6 +6241,61 @@
         renderFin();
       });
 
+      // ---------- Abas no computador: uma linha só ----------
+      // As etapas (2 a 5) ficam sempre à mostra. Se Estoque, Medidas, Consolidados e Financeiro
+      // não couberem na mesma linha, eles vão para um botão "Mais ▾".
+      function abasArrumar() {
+        const rt = document.querySelector(".rtabs");
+        if (!rt || getComputedStyle(rt).display === "none") return;
+        let mais = rt.querySelector(".rMais");
+        if (!mais) {
+          mais = document.createElement("div");
+          mais.className = "rMais";
+          mais.innerHTML = '<button type="button" class="rMaisB" aria-haspopup="true" aria-expanded="false">Mais ▾</button><div class="rMaisM" hidden></div>';
+          rt.appendChild(mais);
+          const menu = mais.querySelector(".rMaisM"),
+            bt = mais.querySelector(".rMaisB");
+          bt.onclick = (e) => {
+            e.stopPropagation();
+            menu.hidden = !menu.hidden;
+            bt.setAttribute("aria-expanded", String(!menu.hidden));
+          };
+          menu.onclick = (e) => {
+            const b = e.target.closest("button[data-ir]");
+            if (!b) return;
+            menu.hidden = true;
+            bt.setAttribute("aria-expanded", "false");
+            aba(b.dataset.ir);
+          };
+          document.addEventListener("click", (e) => {
+            if (!mais.contains(e.target)) (menu.hidden = true), bt.setAttribute("aria-expanded", "false");
+          });
+        }
+        // botões depois da divisória = grupo "Mais"
+        const sep = rt.querySelector(".rsep"),
+          grupo = [];
+        for (let n = sep && sep.nextElementSibling; n; n = n.nextElementSibling) if (n.matches("button[data-t]")) grupo.push(n);
+        rt.classList.remove("aperto");
+        const cabe = rt.scrollWidth <= rt.clientWidth + 1;
+        rt.classList.toggle("aperto", !cabe);
+        if (cabe) return;
+        // no menu, só as abas que a pessoa pode ver (as outras o login já escondeu)
+        const vis = grupo.filter((b) => b.style.display !== "none"),
+          atual = $("app").dataset.d;
+        mais.querySelector(".rMaisM").innerHTML = vis
+          .map((b) => `<button type="button" data-ir="${b.dataset.t}"${b.dataset.t === atual ? ' aria-current="true"' : ""}>${esc(b.textContent.trim())}</button>`)
+          .join("");
+        const ativo = vis.find((b) => b.dataset.t === atual),
+          bt = mais.querySelector(".rMaisB");
+        bt.textContent = (ativo ? ativo.textContent.trim() : "Mais") + " ▾";
+        bt.setAttribute("aria-current", String(!!ativo));
+        mais.style.display = vis.length ? "" : "none";
+      }
+      window.addEventListener("resize", () => {
+        clearTimeout(abasArrumar.t);
+        abasArrumar.t = setTimeout(abasArrumar, 120);
+      });
+
       function toast(m) {
         const t = $("toast");
         t.textContent = m;
@@ -5986,6 +6340,7 @@
         }
         if (x === "pre" || x === "cli") render();
         if (x === "fin") renderFin();
+        abasArrumar();
         window.scrollTo(0, 0);
       }
       document
@@ -6194,6 +6549,7 @@
               : "")
           : '<p class="vazio">Salve o primeiro pedido para montar a lista de compra.</p>';
         renderCli(cl);
+        abasArrumar();
         finAgendar();
         if ($("app").dataset.t === "fin" || $("app").dataset.d === "fin") renderFin();
         renderConf();
@@ -7797,10 +8153,10 @@
                     c.its
                       .map(
                         (x, i) =>
-                          `<div class="br ${dif(x) === 0 ? "o" : "f"}" data-i="${i}"><div><span class="pn">${esc(x.p)}</span><span class="conta">Comprado ${fmt(x.q)} ${AB[x.u]}</span></div><div class="bc st">${sit(x)}</div><div class="bm">${c.auto ? `<label>Comprado de <input class="cfI" list="cpFl" placeholder="fornecedor" value="${esc(x.f || "")}"></label>` : ""}<label>Recebido <input class="ei rc" inputmode="decimal" value="${x.rec == null ? "" : String(x.rec).replace(".", ",")}" placeholder="0"> ${AB[x.u]}</label></div></div>`,
+                          `<div class="br ${dif(x) === 0 ? "o" : "f"}" data-i="${i}"><div><span class="pn">${esc(x.p)}</span><span class="conta">Comprado ${fmt(x.q)} ${AB[x.u]}</span></div><div class="bc st">${sit(x)}</div><div class="bm">${c.auto ? `<label>Comprado de <input class="cfI" autocomplete="off" placeholder="fornecedor" value="${esc(x.f || "")}"></label>` : ""}<label>Recebido <input class="ei rc" inputmode="decimal" value="${x.rec == null ? "" : String(x.rec).replace(".", ",")}" placeholder="0"> ${AB[x.u]}</label></div></div>`,
                       )
                       .join("") +
-                    `<div class="add"><input class="cfF" list="cpFl" placeholder="Comprado de quem" value="${esc(c.f === "A informar" ? "" : c.f)}"><input class="cfN" placeholder="Conferido por (nome)" value="${esc(c.por || disco.get("ceasa-conferente") || "Lucas")}"><input class="cfO" placeholder="Observação (opcional)" value="${esc(c.obs || "")}"></div><div class="bar2"><button data-a="fin" class="pri">Concluir conferência</button></div></div>`,
+                    `<div class="add"><input class="cfF" autocomplete="off" placeholder="Comprado de quem" value="${esc(c.f === "A informar" ? "" : c.f)}"><input class="cfN" placeholder="Conferido por (nome)" value="${esc(c.por || disco.get("ceasa-conferente") || "Lucas")}"><input class="cfO" placeholder="Observação (opcional)" value="${esc(c.obs || "")}"></div><div class="bar2"><button data-a="fin" class="pri">Concluir conferência</button></div></div>`,
                 )
                 .join("")
             : '<p class="vazio">Nenhuma compra esperando conferência.</p>') +
@@ -7849,7 +8205,21 @@
       $("cpC").value = lget(K.cp + "-c") || quemEsta();
       $("cpC").onchange = () =>
         lset(K.cp + "-c", $("cpC").value.trim() || quemEsta());
-      let CPD = []; // itens da compra que está sendo montada
+      let CPD = (() => {
+        // itens da compra que está sendo montada (guardados só neste celular)
+        try {
+          const x = JSON.parse(disco.get("ceasa-compra-montando") || "[]");
+          return Array.isArray(x) ? x : [];
+        } catch (e) {
+          return [];
+        }
+      })();
+      const cpdGuardar = () => {
+        try {
+          if (CPD.length) disco.set("ceasa-compra-montando", JSON.stringify(CPD));
+          else disco.del("ceasa-compra-montando");
+        } catch (e) {}
+      };
       $("cpU").innerHTML = Object.keys(AB)
         .map((u) => `<option value="${u}"${u === "caixa" ? " selected" : ""}>${NU(u)}</option>`)
         .join("");
@@ -7859,6 +8229,7 @@
       }
       $("fornAbrir").onclick = abrirForn;
       function updFech() {
+        cpdGuardar();
         const n = CPD.filter((x) => x.sel).length;
         $("cpFr").style.display = CPD.length ? "" : "none";
         const tf = podePC()
@@ -7890,6 +8261,7 @@
       }
       // subtotal de cada item e total dos marcados (sem redesenhar a lista, para não perder o campo em que está digitando)
       function cpSomar() {
+        cpdGuardar();
         if (!podePC()) return;
         let t = 0,
           f = 0;
@@ -7897,7 +8269,7 @@
           const v = pcNum(x.pv),
             s = v === null ? null : Math.round(x.q * v * 100) / 100,
             el = document.querySelector(`#cpD .cpSub[data-i="${i}"]`);
-          if (el) el.textContent = s === null ? "—" : brl(s);
+          if (el) el.textContent = s === null ? "" : "= " + brl(s);
           if (x.sel) {
             if (s === null) f++;
             else t += s;
@@ -7972,6 +8344,10 @@
         }
         const b = e.target.closest("button.xx");
         if (!b) return;
+        const it = CPD[+b.dataset.i];
+        if (!it || !confirm(`Tirar ${it.p} desta compra?
+
+Ele continua em "Falta comprar".`)) return;
         CPD.splice(+b.dataset.i, 1);
         renderCpd();
       };
@@ -8018,6 +8394,15 @@
           toast("Nada falta comprar");
           return;
         }
+        const naLista = new Set(CPD.map((x) => sem(x.p) + "|" + x.u)),
+          novos = its.filter((x) => !naLista.has(sem(x.p) + "|" + x.u));
+        if (!novos.length) {
+          toast("O que falta comprar já está na lista de compra");
+          $("cmpCard").scrollIntoView({ behavior: "smooth", block: "start" });
+          return;
+        }
+        its.length = 0;
+        its.push(...novos);
         CPD = CPD.concat(its);
         renderCpd();
         $("cmpCard").dataset.v = "reg";
@@ -8034,7 +8419,7 @@
         renderCpd();
       };
       // Fechar este fornecedor: os itens marcados viram uma compra desse fornecedor e saem da lista
-      $("cpFech").onclick = () => {
+      $("cpFech").onclick = async () => {
         if ($("cpP").value.trim() && $("cpQ").value.trim()) $("cpA").onclick();
         let f = $("cpF").value.trim().replace(/\s+/g, " "),
           c = $("cpC").value.trim() || quemEsta(),
@@ -8048,10 +8433,16 @@
           $("cpF").focus();
           return;
         }
-        f = fornEscolher(f);
-        if (!f) {
-          $("cpF").focus();
-          return;
+        // fornecedor só do cadastro: nome fora dele abre "Você quis dizer?" / "Fornecedor novo"
+        const fCad = fornPorNome(f);
+        if (fCad) f = fCad.nome;
+        else if (fornValido(f)) {
+          f = await fornResolver(f);
+          $("cpF").value = f;
+          if (!f) {
+            $("cpF").focus();
+            return;
+          }
         }
         const idN = Date.now();
         COMP.unshift({
