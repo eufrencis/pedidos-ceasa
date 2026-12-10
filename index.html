@@ -1312,6 +1312,80 @@
       .entOk.canc {
         color: var(--warni);
       }
+      /* entrega por item (etapa 5): quadradinho em cada linha */
+      ul.itP.comEnt li {
+        grid-template-columns: 30px minmax(0, 1fr) auto;
+      }
+      ul.itP.comEnt .itB {
+        grid-column: 1;
+        grid-row: 1 / span 2;
+        width: 26px;
+        height: 26px;
+        min-height: 26px;
+        padding: 0;
+        margin-top: 1px;
+        border: 1.5px solid var(--mut);
+        border-radius: 6px;
+        background: transparent;
+        color: var(--ac);
+        font-weight: 700;
+        font-size: 15px;
+        line-height: 1;
+        align-self: start;
+      }
+      ul.itP.comEnt .itB.fz {
+        border-color: var(--ac);
+      }
+      ul.itP.comEnt .iN,
+      ul.itP.comEnt .iP {
+        grid-column: 2;
+      }
+      ul.itP.comEnt .iS {
+        grid-column: 3;
+      }
+      .iEst {
+        display: block;
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .iEst.ok {
+        color: var(--ac);
+      }
+      .iEst.par {
+        color: var(--warni);
+      }
+      .iEst.nao {
+        color: var(--erri);
+      }
+      ul.itP li.iFeito .iTx {
+        text-decoration: line-through;
+        color: var(--mut);
+      }
+      .entPar {
+        font-size: 12.5px;
+        font-weight: 700;
+        color: var(--warni);
+        background: var(--warn);
+        padding: 1px 8px;
+        border-radius: 6px;
+      }
+      #entItDlg label {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      @media (min-width: 901px) {
+        ul.itP.comEnt li {
+          grid-template-columns: 30px minmax(0, 1fr) auto 84px;
+        }
+        ul.itP.comEnt .iP {
+          grid-column: 3;
+          grid-row: 1;
+        }
+        ul.itP.comEnt .iS {
+          grid-column: 4;
+        }
+      }
       #confCli:empty,
       #pendCli:empty {
         display: none;
@@ -3267,8 +3341,11 @@
       //           p = preço do dia; so = "só neste pedido" (não vira preço do cliente para os próximos dias)
       //           e.tipo = "banca" (retira na banca) ou "caminhao" (levar ao caminhão)
       //   K.pmem  {cliente: {"produto|unidade": {v: preço, d: "AAAA-MM-DD"}}}  último preço de cada cliente (sugestão)
-      //   K.ent   {cliente: {por, em, g, mv: [{k, n, u, q, d}]}}  quem marcou entregue, quando e o que saiu do estoque
-      //           (q = quanto foi entregue, d = quanto o estoque mudou; g = grupo dos movimentos no estoque)
+      //   K.ent   entrega POR ITEM: {cliente: {por, em, it: {"produto|unidade": {ev: [entregas], nao, naoMv, naoPor, naoEm}}}}
+      //           ev = [{g, q, por, em, mv: [{k, n, u, q, d}]}]: cada vez que entregou parte (q na unidade do pedido;
+      //                mv = o que saiu do estoque, na unidade do estoque; d = quanto o estoque mudou; g = grupo no estoque)
+      //           nao = quanto NÃO vai (não sai do estoque e não é cobrado); naoMv = isso na unidade do estoque
+      //           Formato antigo (antes da entrega por item): {cliente: {por, em, g, mv, cancel}} = cliente inteiro resolvido.
       // Estoque: "Entregue" desconta do estoque o que foi para o cliente; "Desfazer entregue" devolve.
       // A lista de compra e o Consolidar passam a contar só o que ainda NÃO foi entregue.
       // Telas separadas: "Preços" (cedo, antes da compra) e "Entrega" (opcional, quando o dono souber o local).
@@ -3342,46 +3419,84 @@
 
       // o que o cliente leva, na unidade do estoque (igual à lista de compra: caixa vira bandeja quando há conversão)
       // pendências não resolvidas ficam de fora, como na lista de compra
-      function precisaCli(c) {
+      // so = só os itens desse "produto|unidade"; frac = fração do item (entregar 6 de 12 = 0,5)
+      function paraEstoque(c, so, frac) {
         const m = new Map();
         for (const it0 of c.itens) {
+          if (so && puK(it0) !== so) continue;
           if (it0.av && PD[sem(c.nome) + "|" + txt(it0)] !== "ok") continue;
           for (const it of expandirItem(it0)) {
-          const b = baseTab(it.produto),
-            r = rend(it.produto),
-            tab = r && (it.un === b || it.un === bigU(it.produto)),
-            u = tab ? b : it.un,
-            q = tab && it.un === bigU(it.produto) ? it.qtd * r : it.qtd,
-            k = sem(it.produto) + "|" + u;
-          const x = m.get(k) || { n: it.produto, u, q: 0 };
-          x.q = Math.round((x.q + q) * 100) / 100;
-          m.set(k, x);
+            const b = baseTab(it.produto),
+              r = rend(it.produto),
+              tab = r && (it.un === b || it.un === bigU(it.produto)),
+              u = tab ? b : it.un,
+              q = (tab && it.un === bigU(it.produto) ? it.qtd * r : it.qtd) * (frac == null ? 1 : frac),
+              k = sem(it.produto) + "|" + u;
+            const x = m.get(k) || { n: it.produto, u, q: 0 };
+            x.q = Math.round((x.q + q) * 100) / 100;
+            m.set(k, x);
           }
         }
         return m;
       }
-      // quanto de cada produto (unidade do estoque) já foi entregue (ou cancelado = "Não entregue") nesta lista
+      const precisaCli = (c) => paraEstoque(c);
+
+      const ehLegado = (rec) => !!rec && !rec.it; // registro do formato antigo (cliente inteiro)
+      const quem = () => (window.quemEsta ? quemEsta() : "");
+      // situação de cada item do cliente: tot (pedido), e (entregue), nao (não vai), falta, em (última entrega)
+      function estadoCli(c, ent) {
+        ent = ent || lj(K.ent, {});
+        const rec = ent[cliK(c)],
+          itens = itensCli(c),
+          it = new Map();
+        if (ehLegado(rec)) {
+          for (const x of itens)
+            it.set(puK(x), { tot: x.qtd, e: rec.cancel ? 0 : x.qtd, nao: rec.cancel ? x.qtd : 0, falta: 0, em: rec.em });
+          return { feito: true, algum: !rec.cancel, por: rec.por || "", em: rec.em || 0, it, nIt: itens.length, nOk: itens.length, legado: true };
+        }
+        const ri = (rec && rec.it) || {};
+        let nOk = 0,
+          algum = false,
+          mexeu = false,
+          por = "",
+          em = 0;
+        for (const x of itens) {
+          const r = ri[puK(x)] || {},
+            ev = r.ev || [],
+            e = r2(ev.reduce((s0, v) => s0 + v.q, 0)),
+            nao = r2(r.nao || 0),
+            falta = Math.max(0, r2(x.qtd - e - nao)),
+            ult = ev.length ? ev[ev.length - 1].em : r.naoEm || 0;
+          if (!falta) nOk++;
+          if (e > 0) algum = true;
+          if (e > 0 || nao > 0) mexeu = true;
+          for (const v of ev) if (v.em > em) (em = v.em), (por = v.por || "");
+          if ((r.naoEm || 0) > em) (em = r.naoEm), (por = r.naoPor || "");
+          it.set(puK(x), { tot: x.qtd, e, nao, falta, em: ult });
+        }
+        return { feito: itens.length > 0 && nOk === itens.length, algum, mexeu, por, em, it, nIt: itens.length, nOk };
+      }
+      // quanto de cada produto (unidade do estoque) já foi entregue (ou "não vai") nesta lista
       function entreguesMap(cancelados) {
-        const m = new Map();
-        for (const e of Object.values(lj(K.ent, {})))
-          if (e && !!e.cancel === !!cancelados)
-            for (const x of e.mv || []) m.set(x.k, (m.get(x.k) || 0) + (x.q || 0));
+        const m = new Map(),
+          soma = (k, q) => m.set(k, r2((m.get(k) || 0) + (q || 0)));
+        for (const rec of Object.values(lj(K.ent, {}))) {
+          if (!rec) continue;
+          if (ehLegado(rec)) {
+            if (!!rec.cancel === !!cancelados) for (const x of rec.mv || []) soma(x.k, x.q);
+            continue;
+          }
+          for (const r of Object.values(rec.it || {})) {
+            if (cancelados) for (const x of r.naoMv || []) soma(x.k, x.q);
+            else for (const v of r.ev || []) for (const x of v.mv || []) soma(x.k, x.q);
+          }
+        }
         return m;
       }
-      // clientes da lista que ainda não foram marcados Entregue nem Não entregue (o Consolidar espera por eles)
+      // clientes da lista com item ainda sem resolver (o Consolidar espera por eles)
       function clientesSemEntrega() {
         const ent = lj(K.ent, {});
-        return ultimaCl ? [...ultimaCl.values()].filter((c) => !ent[cliK(c)]).map((c) => c.nome) : [];
-      }
-      // Não entregue: o cliente sai da pendência sem mexer no estoque (a mercadoria continua lá)
-      function marcarNaoEntregue(c) {
-        if (!confirm(`Marcar ${c.nome} como NÃO entregue?\n\nO estoque não muda. Dá para desfazer depois.`)) return;
-        const ent = lj(K.ent, {}),
-          mv = [...precisaCli(c)].map(([k, x]) => ({ k, n: x.n, u: x.u, q: x.q, d: 0 }));
-        ent[cliK(c)] = { cancel: true, por: window.quemEsta ? quemEsta() : "", em: Date.now(), mv };
-        lset(K.ent, JSON.stringify(ent));
-        render();
-        toast(`${c.nome}: não entregue`);
+        return ultimaCl ? [...ultimaCl.values()].filter((c) => !estadoCli(c, ent).feito).map((c) => c.nome) : [];
       }
       // chamado no render(): a lista de compra passa a mostrar só o que falta entregar
       function aplicarEntregues(L) {
@@ -3400,12 +3515,20 @@
         }
       }
 
-      // Entregue: confere o estoque, avisa se faltar e desconta
-      function marcarEntregue(c) {
-        const k = cliK(c),
-          need = precisaCli(c),
+      // Entrega por item. lista = [{k: "produto|unidade", q: quanto entrega agora, nao: quanto NÃO vai}]
+      // q sai do estoque (avisa se faltar); nao só fica anotado (não sai do estoque e não é cobrado)
+      function entregarItens(c, lista, aviso) {
+        const st = estadoCli(c),
+          need = new Map(),
           pend = pendMap(),
           faltas = [];
+        for (const x of lista)
+          if (x.q > 0)
+            for (const [ke, y] of paraEstoque(c, x.k, x.q / st.it.get(x.k).tot)) {
+              const z = need.get(ke) || { n: y.n, u: y.u, q: 0 };
+              z.q = r2(z.q + y.q);
+              need.set(ke, z);
+            }
         for (const [ke, x] of need) {
           const e = get(ES, ke),
             q = e ? e.q : 0;
@@ -3423,25 +3546,92 @@
               "\n\nOK = entregar mesmo assim (esses itens ficam com estoque 0 e fica anotado)\nCancelar = voltar (por exemplo, para conferir a compra)",
           )
         )
-          return;
+          return false;
         const g = Date.now(),
-          mv = [];
-        for (const [ke, x] of need) {
-          const e = get(ES, ke) || { n: x.n, u: x.u, q: 0 },
-            antes = e.q;
-          e.q = Math.max(0, r2(antes - x.q));
-          ES[ke] = e;
-          const d = r2(e.q - antes),
-            semEst = r2(x.q - antes);
-          mov(g, "entrega", e, d, c.nome + (semEst > 0 ? " · saiu sem estoque " + fmt(semEst) : ""));
-          mv.push({ k: ke, n: x.n, u: x.u, q: x.q, d });
+          ent = lj(K.ent, {}),
+          k = cliK(c),
+          rec = ent[k] && !ehLegado(ent[k]) ? ent[k] : { it: {} };
+        for (const x of lista) {
+          const tot = st.it.get(x.k).tot,
+            r = rec.it[x.k] || (rec.it[x.k] = { ev: [], nao: 0 });
+          if (x.q > 0) {
+            const mv = [];
+            for (const [ke, y] of paraEstoque(c, x.k, x.q / tot)) {
+              const e = get(ES, ke) || { n: y.n, u: y.u, q: 0 },
+                antes = e.q;
+              e.q = Math.max(0, r2(antes - y.q));
+              ES[ke] = e;
+              const d = r2(e.q - antes),
+                semEst = r2(y.q - antes);
+              mov(g, "entrega", e, d, c.nome + (semEst > 0 ? " · saiu sem estoque " + fmt(semEst) : ""));
+              mv.push({ k: ke, n: y.n, u: y.u, q: y.q, d });
+            }
+            r.ev = r.ev || [];
+            r.ev.push({ g, q: r2(x.q), por: quem(), em: g, mv });
+          }
+          if (x.nao > 0) {
+            r.nao = r2((r.nao || 0) + x.nao);
+            r.naoMv = (r.naoMv || []).concat([...paraEstoque(c, x.k, x.nao / tot)].map(([ke, y]) => ({ k: ke, n: y.n, u: y.u, q: y.q })));
+            r.naoPor = quem();
+            r.naoEm = g;
+          }
         }
-        const ent = lj(K.ent, {});
-        ent[k] = { por: window.quemEsta ? quemEsta() : "", em: g, g, mv };
+        rec.por = quem();
+        rec.em = g;
+        ent[k] = rec;
         lset(K.ent, JSON.stringify(ent));
         salvarEst();
         render();
-        toast(`${c.nome}: entregue${faltas.length ? " (saiu sem estoque em " + faltas.length + " item" + (faltas.length > 1 ? "s" : "") + ")" : ""}`);
+        if (aviso) toast(aviso + (faltas.length ? ` (saiu sem estoque em ${faltas.length} item${faltas.length > 1 ? "s" : ""})` : ""));
+        return true;
+      }
+      // "Entregue" / "Entregar o que falta": tudo que ainda falta de cada item
+      function marcarEntregue(c) {
+        const st = estadoCli(c);
+        const lista = [...st.it].filter(([, x]) => x.falta > 0).map(([k, x]) => ({ k, q: x.falta, nao: 0 }));
+        if (!lista.length) return;
+        entregarItens(c, lista, `${c.nome}: entregue`);
+      }
+      // Não entregue: o que falta de cada item não vai (o estoque não muda e não é cobrado)
+      function marcarNaoEntregue(c) {
+        const st = estadoCli(c),
+          lista = [...st.it].filter(([, x]) => x.falta > 0).map(([k, x]) => ({ k, q: 0, nao: x.falta }));
+        if (!lista.length) return;
+        if (
+          !confirm(
+            st.mexeu
+              ? `Marcar o que FALTA de ${c.nome} como não entregue?\n\nO que já foi entregue continua. O estoque não muda e o que não vai não é cobrado. Dá para desfazer depois.`
+              : `Marcar ${c.nome} como NÃO entregue?\n\nO estoque não muda e nada é cobrado. Dá para desfazer depois.`,
+          )
+        )
+          return;
+        entregarItens(c, lista, `${c.nome}: não entregue`);
+      }
+      // devolve ao estoque o que as entregas tiraram (d é negativo: devolve)
+      function devolverEstoque(evs) {
+        const gs = new Set();
+        for (const v of evs) {
+          for (const x of v.mv || []) {
+            const e = get(ES, x.k);
+            if (e) e.q = r2(e.q - x.d);
+          }
+          if (v.g) gs.add(v.g);
+        }
+        if (gs.size) MV = MV.filter((m) => !gs.has(m.g));
+      }
+      // desfaz um item (entregue e "não vai"): o que saiu volta para o estoque
+      function desfazerItem(c, ki) {
+        const k = cliK(c),
+          ent = lj(K.ent, {}),
+          rec = ent[k];
+        if (!rec || ehLegado(rec) || !rec.it || !rec.it[ki]) return;
+        devolverEstoque(rec.it[ki].ev || []);
+        delete rec.it[ki];
+        if (!Object.keys(rec.it).length) delete ent[k];
+        lset(K.ent, JSON.stringify(ent));
+        salvarEst();
+        render();
+        toast("Item desfeito: o que saiu voltou para o estoque");
       }
       function desfazerEntregue(c) {
         const k = cliK(c),
@@ -3450,46 +3640,58 @@
         if (
           !rec ||
           !confirm(
-            rec.cancel
+            ehLegado(rec) && rec.cancel
               ? `Desfazer "não entregue" de ${c.nome}? Ele volta a ficar pendente.`
-              : `Desfazer "entregue" de ${c.nome}? O que saiu volta para o estoque.`,
+              : `Desfazer a entrega de ${c.nome}? O que saiu volta para o estoque e ele volta a ficar pendente.`,
           )
         )
           return;
-        for (const x of rec.mv || []) {
-          const e = get(ES, x.k);
-          if (e) e.q = r2(e.q - x.d); // d é negativo: devolve
-        }
-        if (rec.g) MV = MV.filter((m) => m.g !== rec.g);
+        if (ehLegado(rec)) devolverEstoque([rec]);
+        else for (const r of Object.values(rec.it || {})) devolverEstoque(r.ev || []);
         delete ent[k];
         lset(K.ent, JSON.stringify(ent));
         salvarEst();
         render();
         toast(`${c.nome}: entrega desfeita`);
       }
-      // "Desfazer último" no Estoque desfez uma entrega: o cliente volta a "não entregue"
+      // "Desfazer último" no Estoque desfez uma entrega: aquela entrega sai do registro
       function esquecerEntrega(g) {
         const ent = lj(K.ent, {});
-        for (const [k, rec] of Object.entries(ent)) if (rec && rec.g === g) delete ent[k];
+        for (const [k, rec] of Object.entries(ent)) {
+          if (!rec) continue;
+          if (ehLegado(rec)) {
+            if (rec.g === g) delete ent[k];
+            continue;
+          }
+          for (const [ki, r] of Object.entries(rec.it || {})) {
+            r.ev = (r.ev || []).filter((v) => v.g !== g);
+            if (!r.ev.length && !r.nao) delete rec.it[ki];
+          }
+          if (!Object.keys(rec.it || {}).length) delete ent[k];
+        }
         lset(K.ent, JSON.stringify(ent));
       }
 
       // conta do cliente: cada linha com preço (ou null) e o total
+      // a cobrança vai no que foi (ou vai ser) entregue: pedido menos o que "não vai"
       function contaCli(c) {
         const d = pdiaLer()[cliK(c)] || {};
         const precos = d.p || {},
-          so = d.so || {};
+          so = d.so || {},
+          st = estadoCli(c);
         let total = 0,
           faltam = 0;
         const linhas = itensCli(c).map((x) => {
           const k = puK(x),
-            p = Object.hasOwn(precos, k) ? precos[k] : null;
-          const sub = p === null ? null : Math.round(x.qtd * p * 100) / 100;
-          if (sub === null) faltam++;
-          else total += sub;
-          return { ...x, k, p, sub, so: !!so[k] };
+            p = Object.hasOwn(precos, k) ? precos[k] : null,
+            es = st.it.get(k) || { tot: x.qtd, e: 0, nao: 0, falta: x.qtd },
+            qc = Math.max(0, r2(x.qtd - es.nao));
+          const sub = p === null ? null : Math.round(qc * p * 100) / 100;
+          if (p === null && qc > 0) faltam++;
+          else if (sub !== null) total += sub;
+          return { ...x, k, p, sub, so: !!so[k], qc, es };
         });
-        return { linhas, total: Math.round(total * 100) / 100, faltam, e: d.e || null };
+        return { linhas, total: Math.round(total * 100) / 100, faltam, e: d.e || null, st };
       }
 
       function txtEntrega(e) {
@@ -3527,7 +3729,10 @@
         if (!conf.length) return "";
         const ent = lj(K.ent, {}),
           comPreco = conf.filter((c) => contaCli(c).faltam === 0).length,
-          entregues = conf.filter((c) => ent[cliK(c)] && !ent[cliK(c)].cancel).length;
+          entregues = conf.filter((c) => {
+            const s0 = estadoCli(c, ent);
+            return s0.feito && s0.algum;
+          }).length;
         return `<span><b>${comPreco}</b>/${conf.length} com preço</span><span><b>${entregues}</b>/${conf.length} entregues</span>`;
       }
       // lista ficou vazia (de qualquer jeito): zera preços do dia e entregas, como na Nova lista
@@ -3562,65 +3767,79 @@
           faltamGeral = 0;
         let ordem =
           modo === "precos" ? [...cl.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")) : ordemCli(cl);
-        // Entregar: quem ainda falta fica em cima; entregues e não entregues descem
-        if (modo === "entrega") ordem = ordem.filter((c) => !ent[cliK(c)]).concat(ordem.filter((c) => ent[cliK(c)]));
         let nPreco = 0,
           nCanc = 0;
-        // cada cartão: {feito, html}. Na etapa 5, os resolvidos vão para o quadro de baixo
-        const cartoes = ordem
-          .map((c) => {
-            const k = cliK(c),
-              conta = contaCli(c),
-              en = ent[k];
-            if (en && !en.cancel) nEnt++;
-            if (en && en.cancel) nCanc++;
-            if (!conta.faltam) nPreco++;
-            totalGeral += conta.total;
-            faltamGeral += conta.faltam;
-            const hora = en ? new Date(en.em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
-            return (
-              `<div class="cli${en ? " ok" : ""}" data-c="${esc(k)}">` +
-              `<div class="cliTop"><h3>${esc(c.nome)}</h3>` +
-              (en
-                ? `<span class="entOk${en.cancel ? " canc" : ""}">${en.cancel ? "Não entregue" : "Entregue"}${en.por ? " por " + esc(en.por) : ""} às ${hora}</span>`
+        const hhmm = (t) => (t ? new Date(t).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "");
+        // situação de um item, para mostrar embaixo dele
+        const situacao = (es) =>
+          !es || (!es.e && !es.nao)
+            ? ""
+            : es.nao > 0
+              ? es.e > 0
+                ? `<small class="iEst nao">foi ${fmt(es.e)} · ${fmt(es.nao)} não ${es.nao === 1 ? "vai" : "vão"}${es.falta ? " · faltam " + fmt(es.falta) : ""}</small>`
+                : `<small class="iEst nao">não vai${es.falta ? " · faltam " + fmt(es.falta) : ""}</small>`
+              : es.falta > 0
+                ? `<small class="iEst par">${fmt(es.e)} de ${fmt(es.tot)} entregues · faltam ${fmt(es.falta)}</small>`
+                : `<small class="iEst ok">entregue ${hhmm(es.em)}</small>`;
+        const icone = (es) =>
+          !es || (!es.e && !es.nao) ? "" : es.falta > 0 ? "◐" : es.nao > 0 ? "−" : "✓";
+        // cada cartão: {feito, html}. Os resolvidos vão para o quadro de baixo
+        const cartoes = ordem.map((c) => {
+          const k = cliK(c),
+            conta = contaCli(c),
+            st = conta.st;
+          if (st.feito && st.algum) nEnt++;
+          if (st.feito && !st.algum) nCanc++;
+          if (!conta.faltam) nPreco++;
+          totalGeral += conta.total;
+          faltamGeral += conta.faltam;
+          const ent2 = modo === "entrega" && marca;
+          const html =
+            `<div class="cli${st.feito ? " ok" : ""}" data-c="${esc(k)}">` +
+            `<div class="cliTop"><h3>${esc(c.nome)}</h3>` +
+            (st.feito
+              ? `<span class="entOk${st.algum ? "" : " canc"}">${st.algum ? "Entregue" : "Não entregue"}${st.por ? " por " + esc(st.por) : ""} às ${hhmm(st.em)}</span>`
+              : st.mexeu
+                ? `<span class="entPar">Entregue ${st.nOk} de ${st.nIt} itens</span>`
                 : "") +
-              `</div>` +
-              (modo !== "entrega"
-                ? ""
-                : conta.e && conta.e.tipo
-                  ? `<div class="entInfo">${esc(txtEntrega(conta.e))}</div>`
-                  : `<div class="entInfo mut">Entrega: a definir</div>`) +
-              `<ul class="itP">` +
-              conta.linhas
-                .map(
-                  (x) =>
-                    `<li><span class="iN">${esc(fmt(x.qtd) + " " + AB[x.un] + " " + x.produto)}${x.av ? " ⚠" : ""}` +
-                    (x.obs.size ? ` <span class="mut">(${esc([...x.obs].join(", "))})</span>` : "") +
-                    `</span>` +
-                    (x.p !== null
-                      ? `<small class="iP mut">${brl(x.p)} / ${AB[x.un]}${x.so ? ' · <b class="soAq">só neste pedido</b>' : ""}</small>`
-                      : `<small class="iP semP">sem preço</small>`) +
-                    `<b class="iS">${x.sub !== null ? brl(x.sub) : "—"}</b></li>`,
-                )
-                .join("") +
-              `</ul>` +
-              c.obs.map((o) => `<div class="mut">${esc(o)}</div>`).join("") +
-              `<div class="cliTot"><span>Total a cobrar${conta.faltam ? ` <small class="semP">(falta ${conta.faltam} preço${conta.faltam > 1 ? "s" : ""})</small>` : ""}</span><b>${brl(conta.total)}</b></div>` +
-              `<div class="cliAc">` +
-              (modo === "precos"
-                ? (editaPreco ? `<button data-a="prec" class="pri">Preços</button>` : "") +
-                  `<button data-a="pdfc">PDF</button>`
-                : (marca
-                    ? en
-                      ? `<button data-a="desent" title="Desfazer">Desfazer</button>`
-                      : `<button data-a="ent" class="pri">Entregue</button><button data-a="canc">Não entregue</button>`
-                    : "") +
-                  (editaPreco ? `<button data-a="entg">Local</button>` : "") +
-                  `<button data-a="pdfc">PDF</button>`) +
-              `</div></div>`
-            );
-          })
-          .map((html, i) => ({ html, feito: !!ent[cliK(ordem[i])] }));
+            `</div>` +
+            (modo !== "entrega"
+              ? ""
+              : conta.e && conta.e.tipo
+                ? `<div class="entInfo">${esc(txtEntrega(conta.e))}</div>`
+                : `<div class="entInfo mut">Entrega: a definir</div>`) +
+            `<ul class="itP${ent2 ? " comEnt" : ""}">` +
+            conta.linhas
+              .map(
+                (x) =>
+                  `<li${x.es.falta ? "" : ' class="iFeito"'}>` +
+                  (ent2 ? `<button class="itB${x.es.falta ? "" : " fz"}" data-a="it" data-k="${esc(x.k)}" aria-label="Entrega de ${esc(x.produto)}">${icone(x.es)}</button>` : "") +
+                  `<span class="iN"><span class="iTx">${esc(fmt(x.qtd) + " " + AB[x.un] + " " + x.produto)}${x.av ? " ⚠" : ""}` +
+                  (x.obs.size ? ` <span class="mut">(${esc([...x.obs].join(", "))})</span>` : "") +
+                  `</span>${situacao(x.es)}</span>` +
+                  (x.p !== null
+                    ? `<small class="iP mut">${brl(x.p)} / ${AB[x.un]}${x.so ? ' · <b class="soAq">só neste pedido</b>' : ""}</small>`
+                    : `<small class="iP semP">sem preço</small>`) +
+                  `<b class="iS">${x.sub !== null ? brl(x.sub) : "—"}</b></li>`,
+              )
+              .join("") +
+            `</ul>` +
+            c.obs.map((o) => `<div class="mut">${esc(o)}</div>`).join("") +
+            `<div class="cliTot"><span>Total a cobrar${st.mexeu ? ' <small class="mut">(pelo entregue)</small>' : ""}${conta.faltam ? ` <small class="semP">(falta ${conta.faltam} preço${conta.faltam > 1 ? "s" : ""})</small>` : ""}</span><b>${brl(conta.total)}</b></div>` +
+            `<div class="cliAc">` +
+            (modo === "precos"
+              ? (editaPreco ? `<button data-a="prec" class="pri">Preços</button>` : "") + `<button data-a="pdfc">PDF</button>`
+              : (marca
+                  ? st.feito
+                    ? `<button data-a="desent" title="Desfazer">Desfazer</button>`
+                    : `<button data-a="ent" class="pri">${st.mexeu ? "Entregar o que falta" : "Entregue"}</button><button data-a="canc">Não entregue</button>`
+                  : "") +
+                (editaPreco ? `<button data-a="entg">Local</button>` : "") +
+                `<button data-a="pdfc">PDF</button>`) +
+            `</div></div>`;
+          return { html, feito: st.feito, pend: !st.feito };
+        });
+        // Entregar: quem ainda falta fica em cima (o quadro "Já resolvidos" fica embaixo)
         // etapas 2 e 5: os já resolvidos (entregue / não entregue) vão para o quadro de baixo
         $("cli").innerHTML =
           cartoes
@@ -3650,13 +3869,98 @@
           c = ultimaCl && ultimaCl.get(k);
         if (!c) return;
         const a = b.dataset.a;
-        if (a === "ent") marcarEntregue(c);
+        if (a === "it") abrirItem(c, b.dataset.k);
+        else if (a === "ent") marcarEntregue(c);
         else if (a === "canc") marcarNaoEntregue(c);
         else if (a === "desent") desfazerEntregue(c);
         else if (a === "pdfc") pdfCliente(c);
         else if (a === "prec") abrirPrecos(c, "precos");
         else if (a === "entg") abrirPrecos(c, "entrega");
       };
+      // ---------- entrega de um item: quanto foi agora e se o resto vai depois ou não vai ----------
+      let eiCli = null,
+        eiK = "";
+      function dlgItem() {
+        let d = $("entItDlg");
+        if (d) return d;
+        d = document.createElement("dialog");
+        d.id = "entItDlg";
+        d.innerHTML =
+          '<h3 id="eiT" style="margin:0 0 2px"></h3><p id="eiS" class="mut" style="margin:0 0 10px"></p>' +
+          '<div id="eiCampos"><label class="eiQ">Entregue agora <input id="eiQ" inputmode="decimal" style="width:80px;text-align:center"> <span id="eiU"></span></label>' +
+          '<p id="eiErro" class="semP" style="margin:4px 0 0;min-height:1em"></p>' +
+          '<div id="eiR" style="display:flex;flex-direction:column;gap:6px;margin:6px 0 10px">' +
+          '<label><input type="radio" name="eiR" value="depois" checked> O resto vai depois</label>' +
+          '<label><input type="radio" name="eiR" value="nao"> O resto não vai (não cobra)</label></div></div>' +
+          '<div class="bar2" style="flex-wrap:wrap"><button id="eiOk" class="pri">Confirmar</button><button id="eiTudo"></button>' +
+          '<button id="eiDes">Desfazer este item</button><button id="eiX">Cancelar</button></div>';
+        document.body.appendChild(d);
+        const resto = () => {
+          const es = estadoCli(eiCli).it.get(eiK),
+            q = qtd($("eiQ").value.trim() || "0");
+          $("eiR").style.display = !isNaN(q) && q < es.falta ? "" : "none";
+          $("eiErro").textContent = "";
+        };
+        $("eiQ").addEventListener("input", resto);
+        $("eiX").onclick = () => d.close();
+        $("eiDes").onclick = () => {
+          d.close();
+          if (confirm("Desfazer a entrega deste item? O que saiu volta para o estoque.")) desfazerItem(eiCli, eiK);
+        };
+        $("eiTudo").onclick = () => {
+          const es = estadoCli(eiCli).it.get(eiK);
+          d.close();
+          entregarItens(eiCli, [{ k: eiK, q: es.falta, nao: 0 }], "Item entregue");
+        };
+        $("eiOk").onclick = () => {
+          const es = estadoCli(eiCli).it.get(eiK),
+            q = qtd($("eiQ").value.trim() || "0"),
+            naoVai = d.querySelector('input[name="eiR"]:checked').value === "nao";
+          if (isNaN(q) || q < 0 || q > es.falta) {
+            $("eiErro").textContent = `Escreva de 0 a ${fmt(es.falta)}`;
+            return;
+          }
+          if (q === 0 && !naoVai) {
+            $("eiErro").textContent = "Escreva quanto foi entregue (ou marque que o resto não vai)";
+            return;
+          }
+          const nao = naoVai ? r2(es.falta - q) : 0;
+          d.close();
+          entregarItens(eiCli, [{ k: eiK, q, nao }], q ? (nao ? "Entregue parte; o resto não vai" : q < es.falta ? "Entregue parte; o resto vai depois" : "Item entregue") : "Item: não vai");
+        };
+        return d;
+      }
+      function abrirItem(c, k) {
+        const st = estadoCli(c),
+          es = st.it.get(k),
+          x = itensCli(c).find((y) => puK(y) === k);
+        if (!es || !x) return;
+        if (st.legado) {
+          toast("Entrega antiga: use Desfazer no cartão para mudar");
+          return;
+        }
+        eiCli = c;
+        eiK = k;
+        const d = dlgItem(),
+          u = AB[x.un];
+        $("eiT").textContent = `${fmt(x.qtd)} ${u} ${x.produto}`;
+        $("eiS").textContent =
+          (es.e ? `Já entregue ${fmt(es.e)} ${u}` : "Nada entregue ainda") +
+          (es.nao ? ` · ${fmt(es.nao)} não vai` : "") +
+          (es.falta ? ` · faltam ${fmt(es.falta)} ${u}` : " · item resolvido");
+        $("eiCampos").style.display = es.falta ? "" : "none";
+        $("eiOk").style.display = es.falta ? "" : "none";
+        $("eiTudo").style.display = es.falta ? "" : "none";
+        $("eiTudo").textContent = `Entregar tudo (${fmt(es.falta)})`;
+        $("eiDes").style.display = es.e || es.nao ? "" : "none";
+        $("eiU").textContent = u;
+        $("eiQ").value = es.falta ? String(es.falta).replace(".", ",") : "";
+        d.querySelector('input[name="eiR"][value="depois"]').checked = true;
+        $("eiR").style.display = "none";
+        $("eiErro").textContent = "";
+        d.showModal();
+        if (es.falta) $("eiQ").select();
+      }
       $("cli").addEventListener("click", cliqueCartao);
       $("cliFeitos").addEventListener("click", cliqueCartao);
       $("romaneio").onclick = () => pdfRomaneio();
@@ -3801,7 +4105,7 @@
       function pdfCliente(c) {
         const conta = contaCli(c);
         if (conta.faltam) {
-          const quais = conta.linhas.filter((x) => x.p === null).map((x) => x.produto + " (" + AB[x.un] + ")");
+          const quais = conta.linhas.filter((x) => x.p === null && x.qc > 0).map((x) => x.produto + " (" + AB[x.un] + ")");
           alert(
             `Não dá para gerar o PDF de ${c.nome}: falta preço em ${quais.length} item${quais.length > 1 ? "s" : ""}:\n\n` +
               quais.join("\n") +
@@ -3816,9 +4120,17 @@
           { h: "Preço", x: 440, r: 1 },
           { h: "Subtotal", x: 553, r: 1, b: 1 },
         ];
-        const rows = conta.linhas.map((x) => ({
-          c: [fmt(x.qtd) + " " + AB[x.un], x.produto, brl(x.p) + " / " + AB[x.un], brl(x.sub)],
-        }));
+        // cobra o que foi entregue (ou vai ser): item que "não vai" sai do PDF; parte que não vai mostra o pedido
+        const rows = conta.linhas
+          .filter((x) => x.qc > 0)
+          .map((x) => ({
+            c: [
+              fmt(x.qc) + " " + AB[x.un],
+              x.produto + (x.qc < x.qtd ? ` (pedido ${fmt(x.qtd)})` : ""),
+              brl(x.p) + " / " + AB[x.un],
+              brl(x.sub),
+            ],
+          }));
         rows.push({ h: "Total", r: brl(conta.total) });
         mkPdf(
           `Pedido de ${c.nome}`,
@@ -3850,7 +4162,8 @@
         const rows = lista.map((c) => {
           const conta = contaCli(c),
             e = conta.e || {},
-            st = ent[cliK(c)];
+            s0 = conta.st,
+            st = s0.feito ? { cancel: !s0.algum } : null;
           geral += conta.total;
           const onde =
             e.tipo === "banca"
@@ -3861,7 +4174,7 @@
           return {
             c: [
               "",
-              c.nome + (st ? (st.cancel ? " (não entregue)" : " (entregue)") : ""),
+              c.nome + (st ? (st.cancel ? " (não entregue)" : " (entregue)") : s0.mexeu ? ` (parcial: ${s0.nOk} de ${s0.nIt} itens)` : ""),
               onde,
               brl(conta.total) + (conta.faltam ? " *" : ""),
             ],
