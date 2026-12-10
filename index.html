@@ -2859,9 +2859,15 @@
             .map((w) => get(PAL, sem(w)) || w.toLowerCase())
             .join(" ")
             .replace("abóbora abóbora", "abóbora"),
-          r = s === "pimentão" ? "pimentão verde" : s,
-          a = get(APE, sem(r));
-        return a ? a.p : r;
+          r = s === "pimentão" ? "pimentão verde" : s;
+        // segue a corrente de apelidos até o nome final; para se voltar a um nome já visto
+        let p = r;
+        const vistos = new Set([sem(p)]);
+        for (let a = get(APE, sem(p)); a && !vistos.has(sem(a.p)); a = get(APE, sem(p))) {
+          p = a.p;
+          vistos.add(sem(p));
+        }
+        return p;
       };
       const sempreP = (p) => {
         const n = sem(p);
@@ -2970,7 +2976,8 @@
           });
           return;
         }
-        const prod = nome(tk),
+        // "pepino" genérico corrigido só nesta linha (sem apelido): vale para esta lista
+        const prod = corLer()[corKey(c.nome, l)] || nome(tk),
           ap = uniP(prod),
           pad = sempreP(prod) ? null : ap ? ap.u : padrao(prod);
         let av = null;
@@ -3006,6 +3013,7 @@
         }
         c.itens.push({
           produto: prod,
+          lin: l, // a linha como foi lida (para corrigir só ela)
           qtd: q,
           un,
           obs: ob.join(", "),
@@ -3283,8 +3291,9 @@
                 pb = pts(b);
               certo = pa > pb ? a : pb > pa ? b : a.length >= b.length ? a : b;
             }
-            const errado = certo === a ? b : a;
-            r.push([ps.get(errado), ps.get(certo)]);
+            const errado = certo === a ? b : a,
+              gen = sub && errado.split(/[\s-]+/).length < certo.split(/[\s-]+/).length; // "pepino" dentro de "pepino japonês"
+            r.push([ps.get(errado), ps.get(certo), gen ? "g" : "t"]);
           }
         return r;
       }
@@ -4689,7 +4698,7 @@
           if (conhecido) continue; // "3 abobrinha" sem unidade: a IA não sabe a unidade
           // vai a linha como o cliente escreveu (não a versão "virada" pelo app, que põe o número na frente)
           const orig = linhaOriginal(d.idx) || d.linha;
-          out.set("l|" + sem(orig).trim(), { id: "l|" + sem(orig).trim(), t: orig, prod: d.produto || "", cli: d.cliente });
+          out.set("l|" + sem(orig).trim(), { id: "l|" + sem(orig).trim(), t: orig, prod: d.produto || "", cli: d.cliente, lin: d.linha });
         }
         // produtos que o app nunca viu
         for (const c of cl.values())
@@ -4767,7 +4776,7 @@
             itens.push(
               `<p>${quem}“${esc(x.prod)}” parece ser <b>${esc(s.produto)}</b>.` +
                 (dono
-                  ? `<br><button class="chip" data-ia="ape" data-id="${esc(x.id)}">Sim, salvar apelido</button><button class="chip" data-ia="nao" data-id="${esc(x.id)}">Não</button>`
+                  ? `<br><button class="chip" data-ia="aqui" data-id="${esc(x.id)}">Corrigir só aqui</button><button class="chip" data-ia="ape" data-id="${esc(x.id)}">Corrigir e lembrar</button><button class="chip" data-ia="nao" data-id="${esc(x.id)}">Não</button>`
                   : ` <span class="mut" style="color:inherit">(o dono confirma)</span>`) +
                 `</p>`,
             );
@@ -4819,9 +4828,18 @@
           toast("Ok, sugestão descartada");
           return;
         }
+        if (b.dataset.ia === "aqui" && x && x.prod) {
+          // só hoje: linha de dúvida = só ela; produto novo = todas as linhas de hoje com esse nome
+          corGravar(x.lin ? [corKey(x.cli, x.lin)] : linhasDoProduto(x.prod), s.produto);
+          s.feito = true;
+          iaGravar(g);
+          render();
+          toast(`Corrigido só hoje: ${x.prod} → ${s.produto}`);
+          return;
+        }
         if (b.dataset.ia === "ape" && x && x.prod) {
           const a = x.prod.trim().replace(/\s+/g, " ").toLowerCase();
-          APE[sem(a)] = { a, p: s.produto };
+          salvarApelido(a, s.produto);
           salvarMed();
           s.feito = true;
           iaGravar(g);
@@ -4843,6 +4861,33 @@
       function linhaOriginal(i) {
         const l = lin()[i];
         return l == null ? "" : sepLimpo(String(l).replace(/\u200e/g, "").replace(/\*/g, "").trim());
+      }
+
+      // ---------- correções de uma linha só (não criam apelido; valem só para a lista atual) ----------
+      K.cor = "pedidos-ceasa-correcoes"; // {lista: K.lid, c: {"cliente|linha": produto}}
+      const corKey = (cli, l) => sem(cli).trim() + "|" + sem(String(l || "")).replace(/\s+/g, " ").trim();
+      function corLer() {
+        const x = lj(K.cor, {});
+        return x && x.c && (x.lista || "") === (lget(K.lid) || "") ? x.c : {};
+      }
+      function corGravar(chaves, prod) {
+        const c = corLer();
+        for (const k of chaves) c[k] = prod;
+        lset(K.cor, JSON.stringify({ lista: lget(K.lid) || "", c }));
+      }
+      // chaves de todas as linhas da lista atual que têm esse produto
+      function linhasDoProduto(p) {
+        const out = [];
+        if (ultimaCl)
+          for (const c of ultimaCl.values())
+            for (const it of c.itens) if (sem(it.produto) === sem(p) && it.lin) out.push(corKey(c.nome, it.lin));
+        return out;
+      }
+      // apelido novo: apaga o contrário (se existir) para os dois não brigarem
+      function salvarApelido(de, para) {
+        const rv = APE[sem(para)];
+        if (rv && sem(rv.p) === sem(de)) delete APE[sem(para)];
+        APE[sem(de)] = { a: de, p: para };
       }
 
       function toast(m) {
@@ -5019,16 +5064,30 @@
               })
               .join("") +
             "</div>";
-        if (sug.length)
-          h +=
-            '<div class="box w"><h3>É o mesmo produto?</h3>' +
-            sug
-              .map(
-                ([x, y]) =>
-                  `<p>“${esc(x)}” e “${esc(y)}” estão separados. Qual é o nome certo?<br><button class="chip" data-s="sim" data-ap="${esc(x)}" data-pr="${esc(y)}">Usar “${esc(y)}” (sugerido)</button><button class="chip" data-s="sim" data-ap="${esc(y)}" data-pr="${esc(x)}">Usar “${esc(x)}”</button><button class="chip" data-s="nao" data-ap="${esc(x)}" data-pr="${esc(y)}">São diferentes</button></p>`,
-              )
-              .join("") +
-            "</div>";
+        if (sug.length) {
+          // nome genérico ("pepino" com "pepino japonês" e "pepino rubi"): junta as opções numa pergunta só
+          const gen = new Map(),
+            tip = [];
+          for (const [x, y, t] of sug)
+            if (t === "g") {
+              const k = sem(x);
+              if (!gen.has(k)) gen.set(k, { n: x, ops: [] });
+              gen.get(k).ops.push(y);
+            } else tip.push([x, y]);
+          let ph = "";
+          for (const [k, g] of gen)
+            for (const c of cl.values())
+              for (const it of c.itens)
+                if (sem(it.produto) === k)
+                  ph +=
+                    `<p><b>${esc(c.nome)}</b>: "${esc(it.lin || it.produto)}" — qual ${esc(g.n)} é?<br>` +
+                    g.ops.map((o) => `<button class="chip" data-gl="${esc(corKey(c.nome, it.lin || ""))}" data-gp="${esc(o)}">${esc(o)}</button>`).join("") +
+                    `<button class="chip" data-gout="${esc(g.n)}" data-gops="${esc(JSON.stringify(g.ops))}">É outro</button></p>`;
+          // erro de digitação ("cenora" e "cenoura"): corrigir só hoje ou corrigir e lembrar (apelido)
+          for (const [x, y] of tip)
+            ph += `<p>“${esc(x)}” parece ser “${esc(y)}”.<br><button class="chip" data-tc="${esc(x)}" data-tp="${esc(y)}">Corrigir</button><button class="chip" data-s="sim" data-ap="${esc(x)}" data-pr="${esc(y)}">Corrigir e lembrar</button><button class="chip" data-s="nao" data-ap="${esc(x)}" data-pr="${esc(y)}">São diferentes</button></p>`;
+          if (ph) h += '<div class="box w"><h3>É o mesmo produto?</h3>' + ph + "</div>";
+        }
         $("pend").innerHTML = h;
         $("pend2").innerHTML = modoCli() === "precos" ? h : ""; // as mesmas dúvidas, na etapa 2
         const rl = L.rows.map((r) => ({ r, l: liq(r) })),
@@ -5550,10 +5609,31 @@
           );
           return;
         }
+        const gl = e.target.closest("button[data-gl]");
+        if (gl) {
+          corGravar([gl.dataset.gl], gl.dataset.gp); // só esta linha, sem apelido
+          render();
+          toast("Corrigido só nesta linha: " + gl.dataset.gp);
+          return;
+        }
+        const go = e.target.closest("button[data-gout]");
+        if (go) {
+          for (const o of JSON.parse(go.dataset.gops)) DIF.push(sem(go.dataset.gout) + "|" + sem(o));
+          salvarMed();
+          render();
+          return;
+        }
+        const tc = e.target.closest("button[data-tc]");
+        if (tc) {
+          corGravar(linhasDoProduto(tc.dataset.tc), tc.dataset.tp); // todas as linhas de hoje com esse nome, sem apelido
+          render();
+          toast("Corrigido hoje: " + tc.dataset.tc + " → " + tc.dataset.tp);
+          return;
+        }
         const s = e.target.closest("button[data-ap]");
         if (s) {
           if (s.dataset.s === "sim") {
-            APE[sem(s.dataset.ap)] = { a: s.dataset.ap, p: s.dataset.pr };
+            salvarApelido(s.dataset.ap, s.dataset.pr);
             toast("Juntei “" + s.dataset.ap + "” em “" + s.dataset.pr + "”");
           } else DIF.push(sem(s.dataset.ap) + "|" + sem(s.dataset.pr));
           salvarMed();
