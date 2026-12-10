@@ -1464,6 +1464,24 @@
         font-weight: 600;
         margin: 0 0 6px;
       }
+      /* botões do cartão no celular: o principal ocupa a linha toda, os outros em grade */
+      @media (max-width: 900px) {
+        .cliAc {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+          gap: 6px;
+        }
+        .cliAc .pri,
+        .cliAc .pri + button:last-child {
+          grid-column: 1 / -1;
+        }
+        .cliAc button {
+          min-height: 40px;
+          padding: 6px 8px;
+          font-size: 14px;
+          white-space: nowrap;
+        }
+      }
       #confCli:empty,
       #pendCli:empty {
         display: none;
@@ -3531,6 +3549,8 @@
       const ehLegado = (rec) => !!rec && !rec.it; // registro do formato antigo (cliente inteiro)
       // itens selecionados para "Entregar selecionados" (só neste aparelho; não vai para a nuvem): {cliente: Set(produto|unidade)}
       const SELI = new Map();
+      // clientes em "Entregar em partes" (os quadradinhos só aparecem aí; só neste aparelho)
+      const PARTES = new Set();
       const selDe = (k) => SELI.get(k) || (SELI.set(k, new Set()), SELI.get(k));
       const quem = () => (window.quemEsta ? quemEsta() : "");
       // situação de cada item do cliente: tot (pedido), e (entregue), nao (não vai), falta, em (última entrega)
@@ -3884,8 +3904,12 @@
           totalGeral += conta.total;
           faltamGeral += conta.faltam;
           const ent2 = modo === "entrega" && marca,
-            sel = selDe(k);
+            sel = selDe(k),
+            nPend = [...st.it.values()].filter((y) => y.falta > 0).length;
           for (const ks of [...sel]) if (!(st.it.get(ks) || {}).falta) sel.delete(ks);
+          // "Entregar em partes" só faz sentido com 2 ou mais itens pendentes
+          if (st.feito || nPend < 2) PARTES.delete(k);
+          const partes = ent2 && PARTES.has(k);
           const html =
             `<div class="cli${st.feito ? " ok" : ""}" data-c="${esc(k)}">` +
             `<div class="cliTop"><h3>${esc(c.nome)}</h3>` +
@@ -3902,15 +3926,15 @@
                 : `<div class="entInfo mut">Entrega: a definir</div>`) +
             // resolvido: só o resumo; os itens ficam em "ver itens"
             (st.feito ? `<div class="cliRes1 mut">${st.nIt} ite${st.nIt > 1 ? "ns" : "m"} · Total ${brl(conta.total)}${conta.faltam ? ` <span class="semP">(falta ${conta.faltam} preço${conta.faltam > 1 ? "s" : ""})</span>` : ""}</div><details class="iDet"><summary>ver itens</summary>` : "") +
-            `<ul class="itP${ent2 ? " comEnt" : ""}">` +
+            `<ul class="itP${partes ? " comEnt" : ""}">` +
             conta.linhas
               .map(
                 (x) =>
                   `<li${x.es.falta ? "" : ' class="iFeito"'}>` +
-                  (ent2
+                  (partes
                     ? x.es.falta
-                      ? `<button class="itB${sel.has(x.k) ? " sel" : ""}" data-a="sel" data-k="${esc(x.k)}" aria-pressed="${sel.has(x.k)}" aria-label="Selecionar ${esc(x.produto)}">${sel.has(x.k) ? "✓" : icone(x.es)}</button>`
-                      : `<button class="itB fz" data-a="it" data-k="${esc(x.k)}" aria-label="Entrega de ${esc(x.produto)}">${icone(x.es)}</button>`
+                      ? `<button class="itB${sel.has(x.k) ? " sel" : ""}" data-a="sel" data-k="${esc(x.k)}" aria-pressed="${sel.has(x.k)}" aria-label="Marcar ${esc(x.produto)}">${sel.has(x.k) ? "✓" : icone(x.es)}</button>`
+                      : `<span class="itB fz" aria-hidden="true">${icone(x.es)}</span>`
                     : "") +
                   `<span class="iN"${ent2 ? ` data-a="it" data-k="${esc(x.k)}" role="button" tabindex="0"` : ""}><span class="iTx">${esc(fmt(x.qtd) + " " + AB[x.un] + " " + x.produto)}${x.av ? " ⚠" : ""}` +
                   (x.obs.size ? ` <span class="mut">(${esc([...x.obs].join(", "))})</span>` : "") +
@@ -3931,15 +3955,17 @@
               : (marca
                   ? st.feito
                     ? `<button data-a="desent" title="Desfazer">Desfazer</button>`
-                    : sel.size
-                      ? `<button data-a="entSel" class="pri">Entregar selecionados (${sel.size})</button>` +
-                        `<button data-a="selLimpa">Limpar seleção</button>`
-                      : `<button data-a="ent" class="pri">${st.mexeu ? "Entregar o que falta" : "Entregue"}</button><button data-a="canc">Não entregue</button>`
+                    : partes
+                      ? `<button data-a="entSel" class="pri">Entregar marcados (${sel.size})</button><button data-a="partesX">Cancelar</button>`
+                      : `<button data-a="ent" class="pri">${st.mexeu ? "Entregar o que falta" : "Entregue"}</button>` +
+                        (nPend > 1 ? `<button data-a="partes">Entregar em partes</button>` : "") +
+                        `<button data-a="canc">Não entregue</button>`
                   : "") +
-                (editaPreco ? `<button data-a="entg">Local</button>` : "") +
-                `<button data-a="pdfc">PDF</button>`) +
+                (partes ? "" : (editaPreco ? `<button data-a="entg">Local</button>` : "") + `<button data-a="pdfc">PDF</button>`)) +
             `</div>` +
-            (ent2 && !st.feito ? `<p class="mut iDica">Toque no quadrado para selecionar. Toque no nome para entregar só uma parte.</p>` : "") +
+            (ent2 && !st.feito
+              ? `<p class="mut iDica">${partes ? "Marque o que vai agora. O resto fica para depois." : "Toque no nome de um item para entregar só uma parte dele."}</p>`
+              : "") +
             `</div>`;
           return { html, feito: st.feito, pend: !st.feito };
         });
@@ -3978,19 +4004,25 @@
           if (sel.has(b.dataset.k)) sel.delete(b.dataset.k);
           else sel.add(b.dataset.k);
           render();
-        } else if (a === "selTodos") {
-          const sel = selDe(k);
-          for (const [ki, x] of estadoCli(c).it) if (x.falta > 0) sel.add(ki);
+        } else if (a === "partes") {
+          PARTES.add(k);
+          selDe(k).clear();
           render();
-        } else if (a === "selLimpa") {
+        } else if (a === "partesX") {
+          PARTES.delete(k);
           selDe(k).clear();
           render();
         } else if (a === "entSel") {
+          if (!selDe(k).size) {
+            toast("Marque o que vai agora");
+            return;
+          }
           const st = estadoCli(c),
             lista = [...selDe(k)].filter((ki) => (st.it.get(ki) || {}).falta > 0).map((ki) => ({ k: ki, q: st.it.get(ki).falta, nao: 0 }));
           if (!lista.length) return;
           if (entregarItens(c, lista, `${c.nome}: ${lista.length} item${lista.length > 1 ? "s" : ""} entregue${lista.length > 1 ? "s" : ""}`)) {
             selDe(k).clear();
+            PARTES.delete(k);
             render();
           }
         } else if (a === "it") abrirItem(c, b.dataset.k);
