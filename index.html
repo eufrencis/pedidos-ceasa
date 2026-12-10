@@ -2210,6 +2210,10 @@
         font-size: 14px;
         min-width: 0;
       }
+      .fnB.ab .fnBb i {
+        opacity: 0.7;
+        background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.18) 0 4px, transparent 4px 8px);
+      }
 </style>
   </head>
   <body>
@@ -6259,11 +6263,19 @@
       }
 
       // ---------- números do período ----------
+      // a lista aberta entra AO VIVO no período que tem o dia de hoje (marcada como parcial)
       function finDados(ini, fim) {
         const a = finLer(),
           dentro = (x) => x.t >= ini && x.t < fim;
-        const listas = Object.values(a.listas).filter(dentro).sort((x, y) => x.t - y.t),
+        const listas = Object.values(a.listas).filter(dentro),
           compras = Object.values(a.compras).filter(dentro).sort((x, y) => x.t - y.t);
+        const agora = Date.now();
+        let aberta = null;
+        if (agora >= ini && agora < fim) {
+          const v = finVendas(lin().join("\n"), pdiaLer(), lj(K.ent, {}), corLer());
+          if (Object.keys(v.cli).length) listas.push((aberta = { t: agora, nome: (nomeLista || "Lista") + " (aberta)", aberta: true, ...v }));
+        }
+        listas.sort((x, y) => x.t - y.t);
         const V = rr(listas.reduce((s2, x) => s2 + x.tot, 0)),
           C = rr(compras.reduce((s2, x) => s2 + x.tot, 0));
         const vsp = listas.reduce((s2, x) => s2 + x.sp, 0),
@@ -6322,7 +6334,8 @@
           M: V ? (V - C) / V : null,
           vsp,
           csp,
-          nl: listas.length,
+          nl: listas.length - (aberta ? 1 : 0), // consolidadas
+          aberta,
           nc: compras.length,
           listas,
           compras,
@@ -6342,7 +6355,10 @@
         };
         const G = new Map(),
           g = (t) => G.get(chave(t)) || (G.set(chave(t), { t: chave(t), v: 0, c: 0 }), G.get(chave(t)));
-        for (const l of d.listas) g(l.t).v += l.tot;
+        for (const l of d.listas) {
+          g(l.t).v += l.tot;
+          if (l.aberta) g(l.t).ab = true;
+        }
         for (const c of d.compras) g(c.t).c += c.tot;
         return [...G.values()].sort((x, y) => x.t - y.t).map((x) => ({ ...x, v: rr(x.v), c: rr(x.c) }));
       }
@@ -6364,10 +6380,10 @@
           serie
             .map(
               (x) =>
-                `<div class="fnB" title="${rot(x.t)} · vendido ${brl(x.v)} · comprado ${brl(x.c)}"><div class="fnBb"><i class="v" style="height:${(x.v / max) * 100}%"></i><i class="c" style="height:${(x.c / max) * 100}%"></i></div><span>${rot(x.t)}</span></div>`,
+                `<div class="fnB${x.ab ? " ab" : ""}" title="${rot(x.t)} · vendido ${brl(x.v)} · comprado ${brl(x.c)}${x.ab ? " · inclui a lista aberta (parcial)" : ""}"><div class="fnBb"><i class="v" style="height:${(x.v / max) * 100}%"></i><i class="c" style="height:${(x.c / max) * 100}%"></i></div><span>${rot(x.t)}${x.ab ? "*" : ""}</span></div>`,
             )
             .join("") +
-          `</div><p class="mut fnObs">Lucro bruto = vendido − comprado no período. O que sobra no estoque entra como gasto no dia da compra.</p>`
+          `</div><p class="mut fnObs">${serie.some((x) => x.ab) ? "* inclui a lista aberta, ao vivo (parcial). " : ""}Lucro bruto = vendido − comprado no período. O que sobra no estoque entra como gasto no dia da compra.</p>`
         );
       }
       // linha de produto (toque abre o detalhe)
@@ -6409,7 +6425,7 @@
               : `<b>${esc(per.rot)}</b>`) +
             `<button type="button" data-fn="1" aria-label="Próximo período"${atual ? " disabled" : ""}>›</button></div>`;
         h +=
-          `<div class="fnK"><div><span>Vendido</span><b>${brl(d.V)}</b><small>${d.nl} lista(s) consolidada(s)</small></div>` +
+          `<div class="fnK"><div><span>Vendido</span><b>${brl(d.V)}</b><small>${d.nl} lista(s) consolidada(s)${d.aberta ? " + lista aberta (parcial)" : ""}</small></div>` +
           `<div><span>Comprado</span><b>${brl(d.C)}</b><small>${d.nc} compra(s)</small></div>` +
           `<div><span>Lucro bruto</span><b class="${d.R < 0 ? "neg" : "pos"}">${sinal(d.R)}</b></div>` +
           `<div><span>Margem</span><b>${pctTxt(d.M)}</b></div></div>`;
