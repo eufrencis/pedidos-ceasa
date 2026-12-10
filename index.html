@@ -6896,9 +6896,11 @@
       // =====================================================================
       // A lista começa num dia (pedidos e preço de venda, às vezes à noite) e termina no outro
       // (compra, entrega, fechar). Para o Financeiro, tudo da lista conta num dia só: o dia de trabalho.
-      //   K.dl = {lid, d: "AAAA-MM-DD"}  (vale só para a lista atual; sem escolha, usa a regra das 14h)
+      //   K.dl = {lid, t, d}  (vale só para a lista atual)
+      //     t = hora do PRIMEIRO pedido colado na lista (não a hora em que a lista anterior foi fechada)
+      //     d = dia escolhido na mão ("AAAA-MM-DD"); sem escolha, usa a regra das 18h sobre t
       K.dl = "pedidos-ceasa-lista-data";
-      const DL_CORTE = 14; // lista começada a partir das 14h é do dia seguinte
+      const DL_CORTE = 18; // primeiro pedido a partir das 18h: a lista é do dia seguinte
       const isoDia = (d) => new Date(d).toLocaleDateString("sv-SE"); // AAAA-MM-DD no fuso do celular
       const diaT = (s) => {
         const [y, m, d] = String(s).split("-").map(Number);
@@ -6913,14 +6915,30 @@
         if (d.getHours() >= DL_CORTE) d.setDate(d.getDate() + 1);
         return isoDia(d);
       }
-      function dataLista() {
+      function dlLer() {
         const lid = lget(K.lid) || "",
           x = lj(K.dl, null);
-        if (x && x.lid === lid && /^\d{4}-\d{2}-\d{2}$/.test(x.d)) return x.d;
-        return dlPadrao(lid);
+        return x && x.lid === lid ? x : { lid };
+      }
+      function dataLista() {
+        const x = dlLer();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(x.d || "")) return x.d; // escolhido na mão
+        return dlPadrao(x.t || Date.now()); // lista ainda vazia: previsão pela hora de agora
       }
       function dataListaMudar(d) {
-        lset(K.dl, JSON.stringify({ lid: lget(K.lid) || "", d }));
+        lset(K.dl, JSON.stringify({ ...dlLer(), d }));
+      }
+      // marca a hora do primeiro pedido da lista (chamado no render)
+      let dlVazia = null; // a lista estava vazia no último desenho? (null = app acabou de abrir)
+      function dlMarcar() {
+        const vazia = !lin().join("").trim(),
+          x = dlLer();
+        if (!vazia && !x.t && !x.d) {
+          // lista que já tinha pedidos quando o app abriu (de antes desta versão): usa a hora em que ela nasceu
+          const t = dlVazia === null && +x.lid ? +x.lid : Date.now();
+          lset(K.dl, JSON.stringify({ ...x, t }));
+        }
+        dlVazia = vazia;
       }
       // botão "dia 10/12" ao lado do nome da lista: toque para trocar o dia
       function dlMostrar() {
@@ -6955,6 +6973,7 @@
           };
           inp.hidden = true;
         }
+        dlMarcar();
         b.textContent = "dia " + diaTxt(dataLista());
       }
 
