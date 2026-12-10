@@ -1386,6 +1386,84 @@
           grid-column: 4;
         }
       }
+      ul.itP.comEnt .itB.sel {
+        border-color: var(--ac);
+        background: var(--acs);
+      }
+      ul.itP.comEnt .iN[data-a] {
+        cursor: pointer;
+      }
+      .iDica {
+        font-size: 12px;
+        margin: 6px 0 0;
+      }
+      /* ---------- PC: cartões em colunas que se encaixam (sem buracos) ---------- */
+      .cli {
+        container-type: inline-size;
+      }
+      @media (min-width: 901px) {
+        #cli,
+        #cliFeitos {
+          display: block;
+          column-width: 360px;
+          column-gap: 12px;
+        }
+        #cli > .cli,
+        #cliFeitos > .cli {
+          break-inside: avoid;
+          margin: 0 0 12px;
+          width: 100%;
+        }
+        #cli > .vazio {
+          column-span: all;
+        }
+      }
+      /* cartão estreito: o nome do produto ocupa a linha inteira e o preço desce (como no celular) */
+      @container (max-width: 460px) {
+        ul.itP li {
+          grid-template-columns: minmax(0, 1fr) auto;
+        }
+        ul.itP .iN {
+          grid-column: 1;
+          grid-row: 1;
+        }
+        ul.itP .iP {
+          grid-column: 1;
+          grid-row: 2;
+          text-align: left;
+          max-width: none;
+        }
+        ul.itP .iS {
+          grid-column: 2;
+          grid-row: 1;
+        }
+        ul.itP.comEnt li {
+          grid-template-columns: 30px minmax(0, 1fr) auto;
+        }
+        ul.itP.comEnt .iN,
+        ul.itP.comEnt .iP {
+          grid-column: 2;
+        }
+        ul.itP.comEnt .iP {
+          grid-row: 2;
+        }
+        ul.itP.comEnt .iS {
+          grid-column: 3;
+          grid-row: 1;
+        }
+      }
+      /* resolvidos compactos: uma linha de resumo; os itens abrem em "ver itens" */
+      .cliRes1 {
+        font-size: 13px;
+        margin: 2px 0 6px;
+      }
+      details.iDet > summary {
+        cursor: pointer;
+        font-size: 13px;
+        color: var(--ac);
+        font-weight: 600;
+        margin: 0 0 6px;
+      }
       #confCli:empty,
       #pendCli:empty {
         display: none;
@@ -3442,6 +3520,9 @@
       const precisaCli = (c) => paraEstoque(c);
 
       const ehLegado = (rec) => !!rec && !rec.it; // registro do formato antigo (cliente inteiro)
+      // itens selecionados para "Entregar selecionados" (só neste aparelho; não vai para a nuvem): {cliente: Set(produto|unidade)}
+      const SELI = new Map();
+      const selDe = (k) => SELI.get(k) || (SELI.set(k, new Set()), SELI.get(k));
       const quem = () => (window.quemEsta ? quemEsta() : "");
       // situação de cada item do cliente: tot (pedido), e (entregue), nao (não vai), falta, em (última entrega)
       function estadoCli(c, ent) {
@@ -3793,7 +3874,10 @@
           if (!conta.faltam) nPreco++;
           totalGeral += conta.total;
           faltamGeral += conta.faltam;
-          const ent2 = modo === "entrega" && marca;
+          const ent2 = modo === "entrega" && marca,
+            sel = selDe(k);
+          for (const ks of [...sel]) if (!(st.it.get(ks) || {}).falta) sel.delete(ks);
+          const nPend = [...st.it.values()].filter((y) => y.falta > 0).length;
           const html =
             `<div class="cli${st.feito ? " ok" : ""}" data-c="${esc(k)}">` +
             `<div class="cliTop"><h3>${esc(c.nome)}</h3>` +
@@ -3808,13 +3892,19 @@
               : conta.e && conta.e.tipo
                 ? `<div class="entInfo">${esc(txtEntrega(conta.e))}</div>`
                 : `<div class="entInfo mut">Entrega: a definir</div>`) +
+            // resolvido: só o resumo; os itens ficam em "ver itens"
+            (st.feito ? `<div class="cliRes1 mut">${st.nIt} ite${st.nIt > 1 ? "ns" : "m"} · Total ${brl(conta.total)}${conta.faltam ? ` <span class="semP">(falta ${conta.faltam} preço${conta.faltam > 1 ? "s" : ""})</span>` : ""}</div><details class="iDet"><summary>ver itens</summary>` : "") +
             `<ul class="itP${ent2 ? " comEnt" : ""}">` +
             conta.linhas
               .map(
                 (x) =>
                   `<li${x.es.falta ? "" : ' class="iFeito"'}>` +
-                  (ent2 ? `<button class="itB${x.es.falta ? "" : " fz"}" data-a="it" data-k="${esc(x.k)}" aria-label="Entrega de ${esc(x.produto)}">${icone(x.es)}</button>` : "") +
-                  `<span class="iN"><span class="iTx">${esc(fmt(x.qtd) + " " + AB[x.un] + " " + x.produto)}${x.av ? " ⚠" : ""}` +
+                  (ent2
+                    ? x.es.falta
+                      ? `<button class="itB${sel.has(x.k) ? " sel" : ""}" data-a="sel" data-k="${esc(x.k)}" aria-pressed="${sel.has(x.k)}" aria-label="Selecionar ${esc(x.produto)}">${sel.has(x.k) ? "✓" : icone(x.es)}</button>`
+                      : `<button class="itB fz" data-a="it" data-k="${esc(x.k)}" aria-label="Entrega de ${esc(x.produto)}">${icone(x.es)}</button>`
+                    : "") +
+                  `<span class="iN"${ent2 ? ` data-a="it" data-k="${esc(x.k)}" role="button" tabindex="0"` : ""}><span class="iTx">${esc(fmt(x.qtd) + " " + AB[x.un] + " " + x.produto)}${x.av ? " ⚠" : ""}` +
                   (x.obs.size ? ` <span class="mut">(${esc([...x.obs].join(", "))})</span>` : "") +
                   `</span>${situacao(x.es)}</span>` +
                   (x.p !== null
@@ -3825,18 +3915,25 @@
               .join("") +
             `</ul>` +
             c.obs.map((o) => `<div class="mut">${esc(o)}</div>`).join("") +
-            `<div class="cliTot"><span>Total a cobrar${st.mexeu ? ' <small class="mut">(pelo entregue)</small>' : ""}${conta.faltam ? ` <small class="semP">(falta ${conta.faltam} preço${conta.faltam > 1 ? "s" : ""})</small>` : ""}</span><b>${brl(conta.total)}</b></div>` +
+            (st.feito ? `</details>` : "") +
+            `<div class="cliTot"${st.feito ? ' style="display:none"' : ""}><span>Total a cobrar${st.mexeu ? ' <small class="mut">(pelo entregue)</small>' : ""}${conta.faltam ? ` <small class="semP">(falta ${conta.faltam} preço${conta.faltam > 1 ? "s" : ""})</small>` : ""}</span><b>${brl(conta.total)}</b></div>` +
             `<div class="cliAc">` +
             (modo === "precos"
               ? (editaPreco ? `<button data-a="prec" class="pri">Preços</button>` : "") + `<button data-a="pdfc">PDF</button>`
               : (marca
                   ? st.feito
                     ? `<button data-a="desent" title="Desfazer">Desfazer</button>`
-                    : `<button data-a="ent" class="pri">${st.mexeu ? "Entregar o que falta" : "Entregue"}</button><button data-a="canc">Não entregue</button>`
+                    : sel.size
+                      ? `<button data-a="entSel" class="pri">Entregar selecionados (${sel.size})</button>` +
+                        (sel.size < nPend ? `<button data-a="selTodos">Selecionar todos</button>` : "") +
+                        `<button data-a="selLimpa">Limpar seleção</button><button data-a="canc">Não entregue</button>`
+                      : `<button data-a="ent" class="pri">${st.mexeu ? "Entregar o que falta" : "Entregue"}</button><button data-a="canc">Não entregue</button>`
                   : "") +
                 (editaPreco ? `<button data-a="entg">Local</button>` : "") +
                 `<button data-a="pdfc">PDF</button>`) +
-            `</div></div>`;
+            `</div>` +
+            (ent2 && !st.feito ? `<p class="mut iDica">Toque no quadrado para selecionar. Toque no nome para entregar só uma parte.</p>` : "") +
+            `</div>`;
           return { html, feito: st.feito, pend: !st.feito };
         });
         // Entregar: quem ainda falta fica em cima (o quadro "Já resolvidos" fica embaixo)
@@ -3863,13 +3960,33 @@
 
       // ---------- ações nos cartões ----------
       const cliqueCartao = (e) => {
-        const b = e.target.closest("button[data-a]");
+        const b = e.target.closest("[data-a]");
         if (!b) return;
         const k = b.closest(".cli").dataset.c,
           c = ultimaCl && ultimaCl.get(k);
         if (!c) return;
         const a = b.dataset.a;
-        if (a === "it") abrirItem(c, b.dataset.k);
+        if (a === "sel") {
+          const sel = selDe(k);
+          if (sel.has(b.dataset.k)) sel.delete(b.dataset.k);
+          else sel.add(b.dataset.k);
+          render();
+        } else if (a === "selTodos") {
+          const sel = selDe(k);
+          for (const [ki, x] of estadoCli(c).it) if (x.falta > 0) sel.add(ki);
+          render();
+        } else if (a === "selLimpa") {
+          selDe(k).clear();
+          render();
+        } else if (a === "entSel") {
+          const st = estadoCli(c),
+            lista = [...selDe(k)].filter((ki) => (st.it.get(ki) || {}).falta > 0).map((ki) => ({ k: ki, q: st.it.get(ki).falta, nao: 0 }));
+          if (!lista.length) return;
+          if (entregarItens(c, lista, `${c.nome}: ${lista.length} item${lista.length > 1 ? "s" : ""} entregue${lista.length > 1 ? "s" : ""}`)) {
+            selDe(k).clear();
+            render();
+          }
+        } else if (a === "it") abrirItem(c, b.dataset.k);
         else if (a === "ent") marcarEntregue(c);
         else if (a === "canc") marcarNaoEntregue(c);
         else if (a === "desent") desfazerEntregue(c);
@@ -3892,7 +4009,7 @@
           '<div id="eiR" style="display:flex;flex-direction:column;gap:6px;margin:6px 0 10px">' +
           '<label><input type="radio" name="eiR" value="depois" checked> O resto vai depois</label>' +
           '<label><input type="radio" name="eiR" value="nao"> O resto não vai (não cobra)</label></div></div>' +
-          '<div class="bar2" style="flex-wrap:wrap"><button id="eiOk" class="pri">Confirmar</button><button id="eiTudo"></button>' +
+          '<div class="bar2" style="flex-wrap:wrap"><button id="eiOk" class="pri">Confirmar</button>' +
           '<button id="eiDes">Desfazer este item</button><button id="eiX">Cancelar</button></div>';
         document.body.appendChild(d);
         const resto = () => {
@@ -3906,11 +4023,6 @@
         $("eiDes").onclick = () => {
           d.close();
           if (confirm("Desfazer a entrega deste item? O que saiu volta para o estoque.")) desfazerItem(eiCli, eiK);
-        };
-        $("eiTudo").onclick = () => {
-          const es = estadoCli(eiCli).it.get(eiK);
-          d.close();
-          entregarItens(eiCli, [{ k: eiK, q: es.falta, nao: 0 }], "Item entregue");
         };
         $("eiOk").onclick = () => {
           const es = estadoCli(eiCli).it.get(eiK),
@@ -3950,8 +4062,6 @@
           (es.falta ? ` · faltam ${fmt(es.falta)} ${u}` : " · item resolvido");
         $("eiCampos").style.display = es.falta ? "" : "none";
         $("eiOk").style.display = es.falta ? "" : "none";
-        $("eiTudo").style.display = es.falta ? "" : "none";
-        $("eiTudo").textContent = `Entregar tudo (${fmt(es.falta)})`;
         $("eiDes").style.display = es.e || es.nao ? "" : "none";
         $("eiU").textContent = u;
         $("eiQ").value = es.falta ? String(es.falta).replace(".", ",") : "";
