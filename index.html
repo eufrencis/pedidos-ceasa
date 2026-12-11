@@ -4970,11 +4970,11 @@
         } else if (a === "partes") {
           PARTES.add(k);
           selDe(k).clear();
-          render();
+          semPular(b, render);
         } else if (a === "partesX") {
           PARTES.delete(k);
           selDe(k).clear();
-          render();
+          semPular(b, render);
         } else if (a === "entSel") {
           if (!selDe(k).size) {
             toast("Marque o que vai agora");
@@ -7576,6 +7576,35 @@
             `<div class="paSep" role="separator"></div><h3 class="sub paHoje">Pedidos desta lista</h3>`
           : "";
       }
+      // redesenha sem a tela pular: o cartão tocado fica no mesmo lugar da tela
+      // (trocar os botões muda a altura do cartão e o celular perdia a posição)
+      function semPular(el, fn) {
+        const card = el && el.closest(".cli"),
+          sel = !card
+            ? null
+            : card.dataset.pid
+              ? `.cli[data-pid="${CSS.escape(card.dataset.pid)}"]`
+              : card.dataset.c
+                ? `.cli[data-c="${CSS.escape(card.dataset.c)}"]`
+                : null,
+          antes = card ? card.getBoundingClientRect().top : 0;
+        // o botão tocado some no redesenho: tira o foco antes (no iPhone o foco perdido fazia a tela rolar)
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        fn();
+        if (!sel) return;
+        const acertar = () => {
+          const novo = document.querySelector(sel);
+          if (!novo) return;
+          const d = novo.getBoundingClientRect().top - antes;
+          if (Math.abs(d) > 1) window.scrollBy(0, d);
+        };
+        acertar();
+        requestAnimationFrame(acertar); // o iPhone às vezes mexe na rolagem depois de desenhar: confere de novo
+        const y = window.scrollY;
+        setTimeout(() => {
+          if (Math.abs(window.scrollY - y) > 1) acertar(); // só se a tela mexeu sozinha logo depois
+        }, 150);
+      }
       document.addEventListener("click", (e) => {
         const b = e.target.closest("#pendAnt [data-pa]");
         if (!b) return;
@@ -7590,11 +7619,11 @@
         } else if (a === "partes") {
           PEND_PARTES.add(id);
           pendSel(id).clear();
-          renderPendAnt();
+          semPular(b, renderPendAnt);
         } else if (a === "partesX") {
           PEND_PARTES.delete(id);
           pendSel(id).clear();
-          renderPendAnt();
+          semPular(b, renderPendAnt);
         } else if (a === "sel") {
           // marca sem redesenhar (não faz a tela pular)
           const sel = pendSel(id),
