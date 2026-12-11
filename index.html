@@ -3600,6 +3600,10 @@
           .replace(/(\D)\s*[:=]\s+(?=\d)/g, "$1 ")
           .replace(/\s+[-–—]+\s+(?=\d)/g, " ")
           .replace(/(\d)\s+[-–—]+\s+(?=\D)/g, "$1 ")
+          // "2kg" / "3cx" / "5bj" grudados: separa o número da unidade (só se for unidade conhecida)
+          .replace(/(\d)(\p{L}+)/gu, (t, d, w) => (get(UN, sem(w)) ? d + " " + w : t))
+          // "pimenta de cheiro de 2 kg": tira o "de" logo antes da quantidade no fim
+          .replace(/\s+(?:de|da|do|das|dos)\s+(?=\d+(?:[.,]\d+)?(?:\s+\S+)?$)/i, " ")
           .trim();
       // Pedido com a quantidade NO FIM ("Ab menina 5", "Jilo 6 cx"): vira "5 Ab menina" / "6 cx Jilo"
       const inv = (l) => {
@@ -3743,6 +3747,11 @@
           const j = tk.findIndex((w) => get(UN, sem(w)));
           if (tk.length > 1 && j > 0) un = get(UN, sem(tk.splice(j, 1)[0]));
         }
+        // "5 bandeja de cenoura" / "2 kg de pimenta de cheiro": o "de" logo depois da quantidade/unidade não é do nome
+        // (o "de" do meio do nome fica: pimenta de cheiro)
+        const LIG = new Set(["de", "da", "do", "das", "dos"]);
+        while (tk.length > 1 && LIG.has(sem(tk[0]))) tk.shift();
+        while (tk.length > 1 && LIG.has(sem(tk[tk.length - 1]))) tk.pop();
         // "12 abobrinha itália ou menina": o cliente aceita qualquer uma. Quem escolhe é a pessoa (botões na dúvida).
         const jOu = tk.findIndex((w, j) => j > 0 && j < tk.length - 1 && sem(w) === "ou");
         if (jOu > 0) {
@@ -4709,7 +4718,7 @@
                   `<li${x.es.falta ? "" : ' class="iFeito"'}>` +
                   (partes
                     ? x.es.falta
-                      ? `<button class="itB${sel.has(x.k) ? " sel" : ""}" data-a="sel" data-k="${esc(x.k)}" aria-pressed="${sel.has(x.k)}" aria-label="Marcar ${esc(x.produto)}">${sel.has(x.k) ? "✓" : icone(x.es)}</button>`
+                      ? `<button type="button" class="itB${sel.has(x.k) ? " sel" : ""}" data-a="sel" data-k="${esc(x.k)}" data-ic="${esc(icone(x.es))}" aria-pressed="${sel.has(x.k)}" aria-label="Marcar ${esc(x.produto)}">${sel.has(x.k) ? "✓" : icone(x.es)}</button>`
                       : `<span class="itB fz" aria-hidden="true">${icone(x.es)}</span>`
                     : "") +
                   `<span class="iN"${ent2 ? ` data-a="it" data-k="${esc(x.k)}" role="button" tabindex="0"` : ""}><span class="iTx">${esc(fmt(x.qtd) + " " + AB[x.un] + " " + x.produto)}${x.av ? " ⚠" : ""}` +
@@ -4776,10 +4785,17 @@
         if (!c) return;
         const a = b.dataset.a;
         if (a === "sel") {
-          const sel = selDe(k);
-          if (sel.has(b.dataset.k)) sel.delete(b.dataset.k);
-          else sel.add(b.dataset.k);
-          render();
+          // marca/desmarca sem redesenhar a tela (redesenhar fazia a tela pular para cima no celular)
+          e.preventDefault();
+          const sel = selDe(k),
+            on = !sel.has(b.dataset.k);
+          if (on) sel.add(b.dataset.k);
+          else sel.delete(b.dataset.k);
+          b.classList.toggle("sel", on);
+          b.setAttribute("aria-pressed", String(on));
+          b.textContent = on ? "✓" : b.dataset.ic || "";
+          const bt = b.closest(".cli").querySelector('[data-a="entSel"]');
+          if (bt) bt.textContent = `Entregar marcados (${sel.size})`;
         } else if (a === "partes") {
           PARTES.add(k);
           selDe(k).clear();
@@ -7731,7 +7747,7 @@
                   (sob > 0 ? " · sobram " + fmt(sob) + " " + u : "");
           const st = st0 + pedTxt;
           return (
-            `<div class="br ${l.f ? "f" : "o"}" data-k="${esc(l.k)}" data-n="${esc(r.p)}" data-u="${r.un}"><div><span class="pn">${esc(r.p)}</span><span class="conta">${esc(conta)}</span></div>` +
+            `<div class="br ${l.f ? "f" : "o"}" data-k="${esc(l.k)}" data-n="${esc(r.p)}" data-u="${r.un}"><div><span class="pn">${esc(r.p)}</span></div>` +
             `<div class="bc">${l.f ? `<span class="buy">Comprar ${qtxt}</span>${exTxt}` : '<span class="ok">ok ✓</span>'}</div>` +
             `<div class="bm"><span>${r.ent || r.canc ? "Falta entregar" : "Pedido"} <b>${fmt(r.total)}</b> ${u}${r.ent || r.canc ? ` <small class="mut">(${[r.ent ? fmt(r.ent) + " já entregue" : "", r.canc ? fmt(r.canc) + " não entregue" : ""].filter(Boolean).join(", ")})</small>` : ""}</span><label>Estoque <input class="ei" inputmode="decimal" value="${l.has ? String(l.q).replace(".", ",") : ""}" placeholder="0" aria-label="Estoque de ${esc(r.p)}"> ${u}</label>${l.f ? `<span>Falta <b>${fmt(l.f)}</b> ${u}</span><button data-add="${l.add}" data-cq="${r.tab ? l.sug : l.f}" data-cu="${r.tab ? bigU(r.p) : r.un}">Comprei ${qtxt}</button>` : ""}</div>` +
             `<div class="cv"><div class="bar"><i style="width:${pct}%"></i></div><span>${st}</span></div></div>`
