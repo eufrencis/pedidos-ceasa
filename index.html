@@ -6553,7 +6553,7 @@
       }
       // lista aberta agora (ainda não consolidada)
       function finAberta() {
-        const v = finVendas(lin().join("\n"), pdiaLer(), lj(K.ent, {}), corLer());
+        const v = finVendas(linhas($("txt").value).join("\n"), pdiaLer(), lj(K.ent, {}), corLer());
         const ult = CONS.length ? CONS[0].t || CONS[0].id : 0,
           dl = dataLista();
         let ct = 0,
@@ -6662,7 +6662,7 @@
         const tAb = diaT(dataLista()); // a lista aberta conta no dia de trabalho dela
         let aberta = null;
         if (tAb >= ini && tAb < fim) {
-          const v = finVendas(lin().join("\n"), pdiaLer(), lj(K.ent, {}), corLer());
+          const v = finVendas(linhas($("txt").value).join("\n"), pdiaLer(), lj(K.ent, {}), corLer());
           if (Object.keys(v.cli).length) listas.push((aberta = { t: tAb, nome: nomeVisivel() + " (aberta)", aberta: true, ...v }));
         }
         listas.sort((x, y) => x.t - y.t);
@@ -8152,14 +8152,17 @@
           lset(K.pd, "{}");
         }
         if (!lin().join("").trim()) zerarDiaSeTiver();
-        const { cl, duv } = parse(lin().join("\n")),
+        const { cl, duv } = parse(linhas($("txt").value).join("\n")), // o Novo pedido entra quando for salvo (cliente escolhido)
           L = lista(clCompra(cl)); // combos (casadinho) entram na compra como as partes
         aplicarEntregues(L);
         aplicarPendentes(L); // entregas pendentes de listas fechadas também precisam de estoque
         ultima = L;
         ultimaCl = cl;
         ultimaDuv = duv;
-        iaAgendar(cl, duv); // pede sugestões à IA (só no celular do dono, só o que é novo)
+        {
+          const tudo = $("novo").value.trim() ? parse(lin().join("\n")) : { cl, duv };
+          iaAgendar(tudo.cl, tudo.duv); // pede sugestões à IA (só no celular do dono, só o que é novo)
+        }
         const caixas = L.rows.reduce((s, r) => s + (r.tab && bigU(r.p) !== "kg" ? liq(r).sug : 0), 0),
           pend = duv.length + L.pend.length,
           av = nomesParecidos(cl),
@@ -9358,11 +9361,11 @@
         for (const c of depois)
           for (const x of Object.values(faltaDoCliente(c))) for (const y of x.mv) pendNovo.set(y.k, r2((pendNovo.get(y.k) || 0) + y.q));
         const proprio = (r) => r2(r.total - (r.pendAnt || 0) - (pendNovo.get(sem(r.p) + "|" + r.un) || 0));
-        if (!ultima || !lin().join("").trim()) {
+        if (!ultima || !linhas($("txt").value).join("").trim()) {
           toast("Não há pedido para consolidar");
           return;
         }
-        const tx = lin().join("\n").trim(),
+        const tx = linhas($("txt").value).join("\n").trim(),
           falta = ultima.rows
             .map((r) => ({ r, l: liq(r) }))
             .filter((x) => proprio(x.r) > 0 && x.l.q < proprio(x.r));
@@ -9451,7 +9454,6 @@
         lset(K.cs, tx);
         $("txt").value = "";
         limparDia();
-        $("novo").value = "";
         nomeLista = novoNome();
         salvarEst();
         salvarCons();
