@@ -2334,21 +2334,27 @@
         cursor: pointer;
         padding: 6px 0;
       }
-      /* entregas pendentes: seção própria, separada dos pedidos da lista de hoje */
-      .paSec {
-        border: 1px solid var(--line);
-        border-radius: 12px;
-        padding: 12px;
-        margin-bottom: 6px;
+      /* entregas pendentes: mesmos cartões da lista; linha pontilhada separa dos pedidos de hoje */
+      #pendCards > .cli {
+        margin: 0 0 10px;
       }
-      .paSub {
-        margin: -4px 0 10px;
-        font-size: 13px;
+      @media (min-width: 901px) {
+        #pendCards {
+          column-width: 360px;
+          column-gap: 12px;
+        }
+        #pendCards > .cli {
+          break-inside: avoid;
+          margin: 0 0 12px;
+          width: 100%;
+        }
+      }
+      .paSep {
+        border-top: 2px dashed var(--line);
+        margin: 14px 0 0;
       }
       .paHoje {
-        margin-top: 18px;
-        padding-top: 14px;
-        border-top: 1px solid var(--line);
+        margin-top: 14px;
       }
       .paIts {
         display: flex;
@@ -5106,8 +5112,9 @@
 
       // ---------- PDFs ----------
       // PDF do cliente (mandar no WhatsApp): só sai com todos os preços preenchidos.
-      function pdfCliente(c) {
-        const conta = contaCli(c);
+      // conta pronta / detalhe: entregas pendentes de lista fechada (preços daquela lista)
+      function pdfCliente(c, contaPronta, detalhe) {
+        const conta = contaPronta || contaCli(c);
         if (conta.faltam) {
           const quais = conta.linhas.filter((x) => x.p === null && x.qc > 0).map((x) => x.produto + " (" + AB[x.un] + ")");
           alert(
@@ -5138,7 +5145,7 @@
         rows.push({ h: "Total", r: brl(conta.total) });
         mkPdf(
           `Pedido de ${c.nome}`,
-          `Naturalle · ${new Date().toLocaleDateString("pt-BR")}`,
+          `Naturalle · ${new Date().toLocaleDateString("pt-BR")}${detalhe ? " · " + detalhe : ""}`,
           cols,
           rows,
           "pedido-" + sem(c.nome).trim().replace(/[^a-z0-9]+/g, "-"),
@@ -7319,7 +7326,23 @@
         d.showModal();
         $("paItQ").select();
       }
-      // cartões das entregas pendentes, no topo do passo 5, numa seção separada da lista de hoje
+      // preços e total de uma pendente: vêm da lista em que o pedido foi feito
+      function pendConta(p) {
+        const cons = CONS.find((x) => x.id === p.lista),
+          pd = cons ? (jsonOu(cons.pdia, {}).c || {}) : {},
+          precos = (pd[p.ck] && pd[p.ck].p) || {};
+        let total = 0,
+          faltam = 0;
+        const linhas = Object.entries(p.it).map(([k, x]) => {
+          const pr = Object.hasOwn(precos, k) ? precos[k] : null,
+            sub = pr === null ? null : Math.round(x.q * pr * 100) / 100;
+          if (sub === null) faltam++;
+          else total += sub;
+          return { k, produto: x.n, un: x.u, qtd: x.q, qc: x.q, p: pr, sub };
+        });
+        return { linhas, total: r2(total), faltam };
+      }
+      // cartões das entregas pendentes: o MESMO cartão da lista, no topo do passo 5, separados por linha pontilhada
       function renderPendAnt() {
         const box = $("pendAnt");
         if (!box) return;
@@ -7327,53 +7350,63 @@
         const lista = Object.entries(pendLer()).sort((a, b) => a[1].em - b[1].em),
           mexe = pode("editar", "entregas");
         for (const id of [...PEND_PARTES]) if (!pendLer()[id]) PEND_PARTES.delete(id);
-        box.innerHTML = lista.length
-          ? `<section class="paSec"><h3 class="sub" style="margin-top:0">Entregas pendentes de listas fechadas (${lista.length})</h3>` +
-            `<p class="mut paSub">Pedidos de listas que já foram fechadas. A venda já contou no dia da lista; aqui falta só entregar.</p>` +
-            lista
-              .map(([id, p]) => {
-                const its = Object.entries(p.it),
-                  partes = mexe && PEND_PARTES.has(id),
-                  sel = pendSel(id);
-                return (
-                  `<div class="paC" data-pid="${esc(id)}"><div><b>${esc(p.cli)}</b> <span class="mut">pendente da lista de ${diaTxt(p.dl)}</span></div>` +
-                  `<div class="paIts">` +
-                  its
-                    .map(
-                      ([k, x]) =>
-                        `<div class="paI">` +
-                        (partes
-                          ? `<button type="button" class="itB${sel.has(k) ? " sel" : ""}" data-pa="sel" data-k="${esc(k)}" aria-pressed="${sel.has(k)}" aria-label="Marcar ${esc(x.n)}">${sel.has(k) ? "✓" : ""}</button>`
-                          : "") +
-                        (mexe
-                          ? `<button type="button" class="paN" data-pa="it" data-k="${esc(k)}">${fmt(x.q)} ${AB[x.u] || x.u} ${esc(x.n)}</button>`
-                          : `<span>${fmt(x.q)} ${AB[x.u] || x.u} ${esc(x.n)}</span>`) +
-                        `</div>`,
-                    )
-                    .join("") +
-                  `</div>` +
-                  (!mexe
-                    ? ""
-                    : partes
-                      ? `<div class="bar2"><button type="button" class="pri" data-pa="entSel">Entregar marcados (${sel.size})</button><button type="button" data-pa="partesX">Cancelar</button></div>`
-                      : `<div class="bar2"><button type="button" class="pri" data-pa="ent">Entregue</button><button type="button" data-pa="nao">Não vai mais</button></div>` +
-                        (its.length > 1 ? `<button type="button" class="paPartes" data-pa="partes">Entregar em partes</button>` : "")) +
-                  `</div>`
-                );
-              })
+        const cartao = ([id, p]) => {
+          const conta = pendConta(p),
+            nIt = conta.linhas.length,
+            partes = mexe && PEND_PARTES.has(id) && nIt > 1,
+            sel = pendSel(id);
+          for (const k of [...sel]) if (!p.it[k]) sel.delete(k);
+          return (
+            `<div class="cli" data-pid="${esc(id)}">` +
+            `<div class="cliTop"><h3>${esc(p.cli)}</h3></div>` +
+            `<div class="entInfo mut">Pendente da lista de ${diaTxt(p.dl)}</div>` +
+            `<ul class="itP${partes ? " comEnt" : ""}">` +
+            conta.linhas
+              .map(
+                (x) =>
+                  `<li>` +
+                  (partes
+                    ? `<button type="button" class="itB${sel.has(x.k) ? " sel" : ""}" data-pa="sel" data-k="${esc(x.k)}" aria-pressed="${sel.has(x.k)}" aria-label="Marcar ${esc(x.produto)}">${sel.has(x.k) ? "✓" : ""}</button>`
+                    : "") +
+                  `<span class="iN"${mexe ? ` data-pa="it" data-k="${esc(x.k)}" role="button" tabindex="0"` : ""}><span class="iTx">${esc(fmt(x.qtd) + " " + (AB[x.un] || x.un) + " " + x.produto)}</span></span>` +
+                  (x.p !== null ? `<small class="iP mut">${brl(x.p)} / ${AB[x.un] || x.un}</small>` : `<small class="iP semP">sem preço</small>`) +
+                  `<b class="iS">${x.sub !== null ? brl(x.sub) : "—"}</b></li>`,
+              )
               .join("") +
-            `</section><h3 class="sub paHoje">Pedidos desta lista</h3>`
+            `</ul>` +
+            `<div class="cliTot"><span>Total a cobrar${conta.faltam ? ` <small class="semP">(falta ${conta.faltam} preço${conta.faltam > 1 ? "s" : ""})</small>` : ""}</span><b>${brl(conta.total)}</b></div>` +
+            `<div class="cliAc">` +
+            (mexe
+              ? partes
+                ? `<button type="button" data-pa="entSel" class="pri">Entregar marcados (${sel.size})</button><button type="button" data-pa="partesX">Cancelar</button>`
+                : `<button type="button" data-pa="ent" class="pri">Entregue</button>` +
+                  (nIt > 1 ? `<button type="button" data-pa="partes">Entregar em partes</button>` : "") +
+                  `<button type="button" data-pa="canc">Não entregue</button>`
+              : "") +
+            (partes ? "" : `<button type="button" data-pa="pdf">PDF</button>`) +
+            `</div>` +
+            (mexe ? `<p class="mut iDica">${partes ? "Marque o que vai agora. O resto fica para depois." : "Toque no nome de um item para entregar só uma parte dele."}</p>` : "") +
+            `</div>`
+          );
+        };
+        box.innerHTML = lista.length
+          ? `<h3 class="sub" style="margin-top:0">Entregas pendentes de listas fechadas (${lista.length})</h3>` +
+            `<div id="pendCards">${lista.map(cartao).join("")}</div>` +
+            `<div class="paSep" role="separator"></div><h3 class="sub paHoje">Pedidos desta lista</h3>`
           : "";
       }
       document.addEventListener("click", (e) => {
-        const b = e.target.closest("#pendAnt button[data-pa]");
+        const b = e.target.closest("#pendAnt [data-pa]");
         if (!b) return;
         const id = b.closest("[data-pid]").dataset.pid,
           a = b.dataset.pa;
         if (a === "ent") pendEntregar(id);
-        else if (a === "nao") pendNaoVai(id);
+        else if (a === "canc") pendNaoVai(id);
         else if (a === "it") pendItemAbrir(id, b.dataset.k);
-        else if (a === "partes") {
+        else if (a === "pdf") {
+          const p = pendLer()[id];
+          if (p) pdfCliente({ nome: p.cli }, pendConta(p), `pendente da lista de ${diaTxt(p.dl)}`);
+        } else if (a === "partes") {
           PEND_PARTES.add(id);
           pendSel(id).clear();
           renderPendAnt();
@@ -7389,7 +7422,7 @@
           b.classList.toggle("sel", on);
           b.setAttribute("aria-pressed", String(on));
           b.textContent = on ? "✓" : "";
-          const bt = b.closest(".paC").querySelector('[data-pa="entSel"]');
+          const bt = b.closest(".cli").querySelector('[data-pa="entSel"]');
           if (bt) bt.textContent = `Entregar marcados (${sel.size})`;
         } else if (a === "entSel") {
           const sel = pendSel(id),
@@ -7402,6 +7435,12 @@
           render();
           toast(`${p.cli}: ${lista.length} item(ns) entregue(s)`);
         }
+      });
+      // teclado (Enter) no nome do item, igual aos cartões da lista
+      document.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter") return;
+        const b = e.target.closest && e.target.closest('#pendAnt [data-pa="it"]');
+        if (b) pendItemAbrir(b.closest("[data-pid]").dataset.pid, b.dataset.k);
       });
       // Reabrir uma lista fechada: as pendências dela voltam a ser da lista (saem daqui)
       function pendDaListaSair(consId) {
