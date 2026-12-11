@@ -2444,12 +2444,20 @@
         letter-spacing: 0.04em;
       }
       .conCli {
+        padding: 2px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .conCli > summary {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) auto auto;
+        grid-template-columns: minmax(0, 1fr) auto;
         align-items: center;
         gap: 2px 10px;
-        padding: 7px 0;
-        border-bottom: 1px solid var(--line);
+        padding: 8px 0;
+        cursor: pointer;
+        list-style: none;
+      }
+      .conCli > summary::-webkit-details-marker {
+        display: none;
       }
       .conCli .ccN b {
         display: block;
@@ -2461,17 +2469,41 @@
         white-space: nowrap;
         font-variant-numeric: tabular-nums;
       }
-      .conCli button {
-        padding: 4px 12px;
+      .conCli .ccIt {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 5px 0 5px 10px;
+        font-size: 14px;
+        font-variant-numeric: tabular-nums;
       }
-      .conCli .ccI {
-        grid-column: 1 / -1;
+      .conCli .ccIt small {
+        display: block;
         font-size: 12px;
+      }
+      .conCli .ccIt > span:last-child {
+        white-space: nowrap;
+        text-align: right;
+      }
+      .conCli .ccPdf {
+        padding: 6px 0 10px 10px;
+      }
+      .conFalt {
+        margin: 8px 0 4px;
+        font-size: 13px;
       }
       .conBusca {
         margin-bottom: 12px;
         padding-bottom: 6px;
         border-bottom: 1px dashed var(--line, #ccd);
+      }
+      .cfPar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        margin: 6px 0 2px;
+        font-size: 13px;
       }
 </style>
   </head>
@@ -3455,8 +3487,8 @@
           <div class="p-con card">
             <h2>Consolidados</h2>
             <p class="mut" style="margin: 0 0 6px">
-              Listas já fechadas. Cada uma mostra o pedido, o estoque que tinha
-              e o que faltou. <b>Reabrir</b> desfaz o desconto do estoque e traz
+              Listas já fechadas. Abra uma lista para ver os clientes; toque
+              no cliente para ver o que ele pediu e gerar o PDF. <b>Reabrir</b> desfaz o desconto do estoque e traz
               a lista de volta para a Compra.
             </p>
             <input id="conB" type="search" placeholder="Buscar lista ou cliente" aria-label="Buscar lista ou cliente" style="width: 100%; margin-bottom: 6px" />
@@ -5374,6 +5406,41 @@
         return null;
       }
       const confirmado = (nome) => !!cliPorNome(nome);
+      // nome sem espaço nem pontuação: "Jade - leileane 43" e "Jade-leileane43" viram o mesmo
+      const nomeJunto = (n) => nomeK(n).replace(/[^\p{L}\p{N}]/gu, "");
+      // o mesmo cliente escrito de outro jeito: só espaço/pontuação diferente,
+      // ou um nome antigo de cliente que foi juntado com este (guardado em "junt")
+      function cliMesmo(nome) {
+        const j = nomeJunto(nome);
+        if (!j) return null;
+        for (const [id, x] of Object.entries(cadastro()))
+          if (nomeJunto(x.nome) === j || (x.junt || []).some((n) => nomeJunto(n) === j)) return { id, ...x };
+        return null;
+      }
+      // clientes do cadastro com nome parecido (erro de digitação), o mais parecido primeiro
+      function cliParecidos(nome) {
+        const k = nomeJunto(nome);
+        if (!k) return [];
+        return nomesCadastro()
+          .map((n) => {
+            const kn = nomeJunto(n),
+              d = distNome(k, kn),
+              lim = Math.max(1, Math.floor(Math.max(k.length, kn.length) * 0.2));
+            let s2 = d <= lim ? d : 99;
+            if (s2 === 99 && Math.min(k.length, kn.length) >= 5 && (kn.includes(k) || k.includes(kn))) s2 = 50;
+            return { n, s: s2 };
+          })
+          .filter((x) => x.s < 99 && nomeK(x.n) !== nomeK(nome))
+          .sort((a, b) => a.s - b.s)
+          .slice(0, 3)
+          .map((x) => x.n);
+      }
+      // nomes antigos -> nome atual, de clientes que foram juntados (o Financeiro soma tudo no nome atual)
+      function cliJuntados() {
+        const m = {};
+        for (const x of Object.values(cadastro())) for (const n of x.junt || []) m[nomeK(n)] = x.nome;
+        return m;
+      }
       function nomesCadastro() {
         return Object.values(cadastro())
           .map((x) => x.nome)
@@ -5419,7 +5486,7 @@
             `<b>${esc(alvo)}</b><div class="mut cfIt">${esc(resumoItens(c))}</div>` +
             `<button data-a="trocar" class="lnk">Trocar</button></div>`
           );
-        const sug = cliPorNome(c.nome);
+        const sug = cliPorNome(c.nome) || cliMesmo(c.nome); // mesmo nome, até com espaço diferente
         if (sug)
           return (
             `<div class="cf" data-k="${k}" data-msg="${msg}"><span class="mut">Na mensagem: ${msg}</span>` +
@@ -5430,6 +5497,13 @@
           `<div class="cf" data-k="${k}" data-msg="${msg}"><div class="cfTop"><span class="mut">Na mensagem: ${msg}</span><span class="selo sem">cliente novo</span></div>` +
           `<input class="cfNome" value="${msg}" aria-label="Nome do cliente para cadastrar"><div class="mut cfIt">${esc(resumoItens(c))}</div>` +
           iaDicaCliente(c) + // sugestão da IA (se houver): "Parece ser Jade - ECONOMIA"
+          (() => {
+            // já tem cliente com nome parecido: mostra antes de cadastrar outro
+            const par = cliParecidos(c.nome);
+            return par.length
+              ? `<div class="cfPar"><span class="mut">Parecido com:</span> ${par.map((n) => `<button data-a="conf" data-nome="${esc(n)}" class="chip">${esc(n)}</button>`).join(" ")}</div>`
+              : "";
+          })() +
           `<div class="cfAc"><button data-a="cad" class="pri">Cadastrar e confirmar</button>${sel}</div></div>`
         );
       }
@@ -5489,7 +5563,13 @@
             toast("Escreva o nome do cliente");
             return;
           }
-          alvo = cadastrar(nome);
+          const mesmo = cliMesmo(nome);
+          if (mesmo) alvo = mesmo.nome; // só mudou espaço/pontuação: é o mesmo cliente
+          else {
+            const par = cliParecidos(nome);
+            if (par.length && !confirm(`Já existe cliente com nome parecido:\n\n${par.join("\n")}\n\nCadastrar "${nome}" como cliente novo mesmo assim?`)) return;
+            alvo = cadastrar(nome);
+          }
         } else if (a === "trocar") {
           confNovo.delete(k);
           render();
@@ -5576,25 +5656,55 @@
           if (!novo || novo === x.nome) return;
           const outro = cliPorNome(novo);
           if (outro && outro.id !== id) {
-            toast("Já existe um cliente com esse nome");
-            return;
+            // nome de outro cliente: oferece juntar os dois num só
+            if (
+              !confirm(
+                `Já existe o cliente "${outro.nome}".\n\nJuntar "${x.nome}" com "${outro.nome}"? Fica um cliente só, com o nome "${outro.nome}". Os pedidos da lista atual, os preços, as entregas e o Financeiro passam para ele.`,
+              )
+            )
+              return;
+            juntarClientes(id, outro.id);
+          } else {
+            renomearCadastro(x.nome, novo);
+            c[id] = { ...x, nome: novo };
+            salvarCadastro(c);
           }
-          renomearCadastro(x.nome, novo);
-          c[id] = { ...x, nome: novo };
-          salvarCadastro(c);
         }
         renderCadastro();
         render();
       });
+      // junta dois clientes do cadastro: o "de" some e tudo dele passa para o "para".
+      // O nome antigo fica guardado no "para" (junt): pedido que chegar com ele já é reconhecido,
+      // e o Financeiro soma as listas antigas no nome que ficou.
+      function juntarClientes(deId, paraId) {
+        const c = cadastro(),
+          de = c[deId],
+          para = c[paraId];
+        if (!de || !para) return;
+        renomearCadastro(de.nome, para.nome);
+        const junt = [...(para.junt || []), de.nome, ...(de.junt || [])].filter((n, i, l) => l.findIndex((m) => nomeK(m) === nomeK(n)) === i && nomeK(n) !== nomeK(para.nome));
+        c[paraId] = { ...para, junt };
+        delete c[deId];
+        salvarCadastro(c);
+        toast(`${de.nome} juntado com ${para.nome}`);
+      }
       // renomear no cadastro leva junto: nome nos pedidos da lista, preços (do dia e anteriores) e entregas
       function renomearCadastro(de, para) {
         renomearCliente(de, para);
         const a = nomeK(de),
           b = nomeK(para);
         if (a === b) return;
+        // um nível de junção: o que o cliente que fica já tinha vale mais
+        const juntar = (x, y) => {
+          const r = { ...x, ...y };
+          for (const k of Object.keys(x))
+            if (y && x[k] && y[k] && typeof x[k] === "object" && typeof y[k] === "object" && !Array.isArray(x[k])) r[k] = { ...x[k], ...y[k] };
+          return r;
+        };
         const mover = (obj) => {
           if (obj && Object.hasOwn(obj, a)) {
-            obj[b] = obj[a];
+            const ja = obj[b];
+            obj[b] = ja && typeof ja === "object" && obj[a] && typeof obj[a] === "object" ? juntar(obj[a], ja) : obj[a];
             delete obj[a];
             return true;
           }
@@ -6556,6 +6666,30 @@
           if (Object.keys(v.cli).length) listas.push((aberta = { t: tAb, nome: nomeVisivel() + " (aberta)", aberta: true, ...v }));
         }
         listas.sort((x, y) => x.t - y.t);
+        // clientes juntados no cadastro: as vendas com o nome antigo somam no nome que ficou
+        const JU = typeof cliJuntados === "function" ? cliJuntados() : {};
+        if (Object.keys(JU).length)
+          for (let i = 0; i < listas.length; i++) {
+            const l = listas[i];
+            if (!l.cli || !Object.keys(l.cli).some((k) => JU[k])) continue;
+            const cli = {};
+            for (const [k, o] of Object.entries(l.cli)) {
+              const k2 = JU[k] ? nomeK(JU[k]) : k,
+                d = cli[k2];
+              if (!d) cli[k2] = { ...o, n: JU[k] || o.n, it: o.it ? { ...o.it } : o.it };
+              else {
+                d.v = rr(d.v + o.v);
+                d.f = (d.f || 0) + (o.f || 0);
+                if (d.it && o.it)
+                  for (const [pk, [q, v]] of Object.entries(o.it)) {
+                    const ci = d.it[pk] || (d.it[pk] = [0, 0]);
+                    ci[0] = rr(ci[0] + q);
+                    ci[1] = rr(ci[1] + v);
+                  }
+              }
+            }
+            listas[i] = { ...l, cli };
+          }
         const V = rr(listas.reduce((s2, x) => s2 + x.tot, 0)),
           C = rr(compras.reduce((s2, x) => s2 + x.tot, 0));
         const vsp = listas.reduce((s2, x) => s2 + x.sp, 0),
@@ -7871,43 +8005,80 @@
       }
       // dia da lista ("11/12"): o dia escolhido ao fechar; nas listas antigas, o dia em que foi fechada
       const consDia = (c) => (c.dl ? diaTxt(c.dl) : new Date(c.t || c.id).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }));
+      // resultado guardado por lista (a conta só muda se a lista mudar depois: entrega pendente)
+      const consCache = new Map();
+      function consClientesDe(c) {
+        const k = c.id + ":" + (c.rev || 0);
+        if (!consCache.has(k)) consCache.set(k, consClientes(c));
+        return consCache.get(k);
+      }
       // itens que o cliente levou (o que "não vai" fica de fora, igual ao PDF)
       const consItens = (conta) =>
         conta.linhas
           .filter((x) => x.qc > 0)
           .map((x) => `${fmt(x.qc)} ${AB[x.un]} ${x.produto}`)
           .join(", ");
+      // o que aconteceu com o item ao fechar a lista
+      function consSitItem(x, pend) {
+        const es = x.es || {};
+        if (es.nao >= x.qtd) return "não entregue";
+        if (es.falta > 0) {
+          // só diz "entregar depois" se ficou mesmo como entrega pendente; senão não marca nada
+          if (pend) return es.e > 0 ? `entregue ${fmt(es.e)}, resto para entregar depois` : "para entregar depois";
+          return es.e > 0 ? `entregue ${fmt(es.e)} de ${fmt(x.qtd)}` : "";
+        }
+        if (es.nao > 0) return `entregue ${fmt(x.qc)} de ${fmt(x.qtd)}`;
+        return "entregue";
+      }
+      // um cliente: a linha com nome, itens e total; tocando, abre os itens e o PDF
       function consLinhaCli(c, i, x, comLista) {
         const n = x.conta.linhas.filter((y) => y.qc > 0).length,
           tot = x.conta.faltam ? "sem preço em " + x.conta.faltam + (x.conta.faltam > 1 ? " itens" : " item") : brl(x.conta.total),
           dia = consDia(c),
-          lista = sem(c.nome || "").includes(dia) ? c.nome : (c.nome ? c.nome + " · " : "") + "lista de " + dia;
+          lista = sem(c.nome || "").includes(dia) ? c.nome : (c.nome ? c.nome + " · " : "") + "lista de " + dia,
+          pend = typeof pendLer === "function" && !!pendLer()["p" + c.id + "-" + cliK(x.c)];
+        const itens = x.conta.linhas
+          .map(
+            (y) =>
+              `<div class="ccIt"><span>${fmt(y.qtd)} ${AB[y.un]} ${esc(y.produto)}${(() => { const t = consSitItem(y, pend); return t ? `<small class="mut">${esc(t)}</small>` : ""; })()}</span>` +
+              `<span>${y.p === null ? '<small class="mut">sem preço</small>' : `${brl(y.p)} · <b>${brl(y.sub)}</b>`}</span></div>`,
+          )
+          .join("");
         return (
-          `<div class="conCli"><div class="ccN"><b>${esc(x.c.nome)}</b>${comLista ? `<span class="mut">${esc(lista)}</span>` : ""}</div>` +
-          `<span class="ccT">${n} ${n === 1 ? "item" : "itens"} · <b>${tot}</b></span>` +
-          `<button data-a="pdfc" data-id="${c.id}" data-i="${i}">PDF</button>` +
-          (comLista ? `<div class="ccI mut">${esc(consItens(x.conta))}</div>` : "") +
-          `</div>`
+          `<details class="conCli ccD"><summary><span class="ccN"><b>${esc(x.c.nome)}</b>${comLista ? `<span class="mut">${esc(lista)}</span>` : ""}</span>` +
+          `<span class="ccT">${n} ${n === 1 ? "item" : "itens"} · <b>${tot}</b></span></summary>` +
+          itens +
+          `<div class="ccPdf"><button data-a="pdfc" data-id="${c.id}" data-i="${i}">PDF de ${esc(x.c.nome)}</button></div>` +
+          `</details>`
         );
       }
-      // parte "Clientes" dentro de uma lista fechada (montada só quando a lista é aberta)
+      // dentro de uma lista fechada: "Faltou" (se faltou algo) e os clientes
       function consClientesHtml(c) {
-        const cs = consClientes(c);
-        if (!cs.length) return "";
-        return `<div class="conCliT">Clientes</div>` + cs.map((x, i) => consLinhaCli(c, i, x, false)).join("");
+        const cs = consClientesDe(c),
+          fl = (c.rows || []).filter((r) => r.falt > 0);
+        return (
+          (fl.length ? `<p class="mut conFalt">Faltou: ${fl.map((r) => `${esc(r.n)} ${fmt(r.falt)} ${AB[r.u]}`).join(", ")}</p>` : "") +
+          (cs.length ? cs.map((x, i) => consLinhaCli(c, i, x, false)).join("") : '<p class="mut">Nenhum cliente nesta lista.</p>')
+        );
+      }
+      // resumo na linha da lista fechada: quantos clientes e o total vendido
+      function consResumo(c) {
+        const cs = consClientesDe(c),
+          tot = Math.round(cs.reduce((s2, x) => s2 + x.conta.total, 0) * 100) / 100;
+        return `${cs.length} cliente${cs.length === 1 ? "" : "s"}${tot ? " · " + brl(tot) : ""}`;
       }
       // busca por cliente: uma linha por lista em que ele pediu
       function consBuscaCli(lista, busca) {
         const out = [];
         for (const c of lista)
-          consClientes(c).forEach((x, i) => {
+          consClientesDe(c).forEach((x, i) => {
             if (sem(x.c.nome).includes(busca)) out.push(consLinhaCli(c, i, x, true));
           });
         return out.length ? `<div class="conBusca"><div class="conCliT">Pedidos de cliente</div>${out.join("")}</div>` : "";
       }
       function consPdf(id, i) {
         const c = CONS.find((x) => x.id === +id),
-          x = c && consClientes(c)[+i];
+          x = c && consClientesDe(c)[+i];
         if (x) pdfCliente(x.c, x.conta, "lista de " + consDia(c));
       }
 
@@ -9350,15 +9521,9 @@
                     minute: "2-digit",
                   });
                 return (
-                  `<details class="cd" data-id="${c.id}"><summary><b>${esc(c.nome)}</b><span class="mut"> · ${dt} · ${c.rows.length} produtos${fl ? " · " + fl + " com falta" : ""}</span></summary>` +
-                  c.rows
-                    .map(
-                      (r) =>
-                        `<div class="ri"><span class="pn">${esc(r.n)}</span><span class="rq">pedido <b>${fmt(r.pedido)}</b> ${AB[r.u]} · estoque era ${fmt(r.antes)}${r.falt > 0 ? ` · <span class="wn">faltou ${fmt(r.falt)}</span>` : ""}</span></div>`,
-                    )
-                    .join("") +
+                  `<details class="cd" data-id="${c.id}"><summary><b>${esc(c.nome)}</b><span class="mut"> · ${dt} · ${consResumo(c)}${fl ? " · faltou " + fl : ""}</span></summary>` +
                   `<div class="conClis"></div>` +
-                  `<div class="bar2"><button data-a="reab">Reabrir</button><button data-a="cp">Copiar</button>${podeFinEd() ? '<button data-a="del">Apagar</button>' : ""}</div></details>`
+                  `<div class="bar2"><button data-a="reab">Reabrir</button>${podeFinEd() ? '<button data-a="del">Apagar</button>' : ""}</div></details>`
                 );
               })
               .join("") + mais("con", lista.length)
