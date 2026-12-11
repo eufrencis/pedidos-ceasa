@@ -2322,6 +2322,10 @@
         outline: 2px solid var(--ac);
         outline-offset: 2px;
       }
+      .esAv {
+        font-size: 12.5px;
+        margin-top: 4px;
+      }
 </style>
   </head>
   <body>
@@ -3280,12 +3284,12 @@
               <input id="cxP" placeholder="produto (ex: repolho)" autocapitalize="none" /><select id="cxG" aria-label="Unidade de compra (1 = ...)">
                 <option>caixa</option>
                 <option>kg</option>
-                <option>saco</option></select
+                <option>saco</option>
+                <option>bandeja</option></select
               ><input
                 id="cxN"
-                type="number"
-                inputmode="numeric"
-                min="1"
+                type="text"
+                inputmode="decimal"
                 placeholder="qtd"
                 style="max-width: 80px"
               /><select id="cxB" aria-label="Unidade dentro da caixa">
@@ -3770,8 +3774,7 @@
           pad &&
           pad !== un &&
           !(un === "kg" && sem(prod).startsWith("tomate cereja")) &&
-          !(un === bigU(prod) && rend(prod)) &&
-          !(rend(prod) && un === baseTab(prod))
+          !fatorU(prod, un)
         )
           av = `unidade diferente da regra (padrão: ${pad})`;
         let kind = av ? "unidade" : "";
@@ -3897,7 +3900,7 @@
               // dec === "ok": aceito assim mesmo, entra no total como foi escrito
             }
             const b = baseTab(it.produto),
-              tab = rend(it.produto) && (it.un === b || it.un === bigU(it.produto)),
+              tab = rend(it.produto) && !!fatorU(it.produto, it.un),
               un = tab ? b : it.un,
               k = sem(it.produto) + "|" + un;
             if (!g.has(k)) g.set(k, []);
@@ -3913,9 +3916,10 @@
             const partes = its.map((it) => {
               let v = it.qtd,
                 s;
-              if (tab && it.un === bigU(p)) {
-                v = it.qtd * r;
-                s = `(${fmt(it.qtd)} ${bigAB(p)}×${r}=${fmt(v)})`;
+              const fu = tab ? fatorU(p, it.un) || 1 : 1;
+              if (fu !== 1) {
+                v = r2(it.qtd * fu);
+                s = `(${fmt(it.qtd)} ${AB[it.un] || it.un}×${fmt(fu)}=${fmt(v)})`;
               } else s = fmt(v);
               total += v;
               return s;
@@ -4286,9 +4290,9 @@
           for (const it of expandirItem(it0)) {
             const b = baseTab(it.produto),
               r = rend(it.produto),
-              tab = r && (it.un === b || it.un === bigU(it.produto)),
+              tab = r && !!fatorU(it.produto, it.un),
               u = tab ? b : it.un,
-              q = (tab && it.un === bigU(it.produto) ? it.qtd * r : it.qtd) * (frac == null ? 1 : frac),
+              q = (tab ? it.qtd * fatorU(it.produto, it.un) : it.qtd) * (frac == null ? 1 : frac),
               k = sem(it.produto) + "|" + u;
             const x = m.get(k) || { n: it.produto, u, q: 0 };
             x.q = Math.round((x.q + q) * 100) / 100;
@@ -7240,8 +7244,8 @@
       // chave da linha da lista de compra para um item de pedido (mesma conta do lista())
       function chaveCompra(it) {
         const b = baseTab(it.produto),
-          tab = rend(it.produto) && (it.un === b || it.un === bigU(it.produto));
-        return { k: sem(it.produto) + "|" + (tab ? b : it.un), fator: tab && it.un === bigU(it.produto) ? rend(it.produto) : 1 };
+          f = rend(it.produto) ? fatorU(it.produto, it.un) : null;
+        return { k: sem(it.produto) + "|" + (f ? b : it.un), fator: f || 1 };
       }
       const hm = (t) => new Date(t).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
       function caminhoDados(k) {
@@ -7366,6 +7370,123 @@
         const r = pn.closest(".br");
         abrirCaminho(r.dataset.k, r.dataset.n, r.dataset.u);
       });
+
+
+      // =====================================================================
+      // Conversões encadeadas (aba Medidas) e estoque numa linha só por produto
+      // =====================================================================
+      // Cada produto com conversão tem uma unidade BASE (a menor, ex.: bandeja). O estoque fica nela.
+      //   CXU[produto] = {n, b: base, g: unidade maior (de compra), q: quantas bases tem 1 g,
+      //                   x: {outra unidade: quantas bases tem 1 dela}}   (x é opcional)
+      //   ex.: 1 cx = 5 kg e 1 kg = 10 bj  ->  {b: "bandeja", g: "caixa", q: 50, x: {kg: 10}}
+      // fatorU(p, u) = quantas unidades base tem 1 u (1 para a base); null se u não converte.
+      function fatoresDe(p) {
+        const c = cxu(p);
+        if (!c) return null;
+        const F = { [c.b]: 1, [c.g || "caixa"]: c.q };
+        for (const [u, f] of Object.entries(c.x || {})) F[u] = f;
+        return { b: c.b, F };
+      }
+      function fatorU(p, u) {
+        const d = fatoresDe(p);
+        return d && Object.hasOwn(d.F, u) ? d.F[u] : null;
+      }
+      // monta o registro a partir dos fatores (a maior unidade vira a "de compra")
+      function cxuMontar(n, b, F) {
+        const us = Object.keys(F).filter((u) => u !== b).sort((a, c) => F[c] - F[a]);
+        const g = us[0],
+          x = {};
+        for (const u of us.slice(1)) x[u] = F[u];
+        const o = { n, g, q: F[g], b };
+        if (Object.keys(x).length) o.x = x;
+        return o;
+      }
+      // texto: "1 cx = 5 kg = 50 bj"
+      function cxuTexto(v) {
+        const F = { [v.b]: 1, [v.g || "caixa"]: v.q, ...(v.x || {}) },
+          us = Object.keys(F).sort((a, c) => F[c] - F[a]),
+          top = F[us[0]];
+        return us.map((u, i) => (i === 0 ? "1 " : fmt(r2(top / F[u])) + " ") + (AB[u] || u)).join(" = ");
+      }
+      // junta "1 G = Q B" com o que o produto já tem. Devolve {o} ou {erro} ou {conflito, o}.
+      function cxuJuntar(n, G, Q, B) {
+        const atual = CXU[sem(n)];
+        if (!atual) return { o: { n, g: G, q: Q, b: B } };
+        const d = { b: atual.b, F: { [atual.b]: 1, [atual.g || "caixa"]: atual.q, ...(atual.x || {}) } },
+          tem = (u) => Object.hasOwn(d.F, u);
+        let F = { ...d.F },
+          b = d.b;
+        if (tem(G) && tem(B)) {
+          const ja = F[G] / F[B];
+          if (Math.abs(ja - Q) < 1e-9) return { igual: true, o: atual };
+          // contradiz: a nova vale (recalcula G a partir de B)
+          F[G] = Q * F[B];
+          if (G === b) return { erro: `Não dá para mudar a unidade base (${AB[b] || b}) assim. Apague a conversão e cadastre de novo.` };
+          return { conflito: `Hoje 1 ${AB[G] || G} = ${fmt(r2(ja))} ${AB[B] || B}. Trocar para ${fmt(Q)} ${AB[B] || B}?`, o: cxuMontar(atual.n, b, F) };
+        }
+        if (tem(B)) F[G] = Q * F[B]; // nova unidade maior: 1 cx = 5 kg (kg já existe)
+        else if (tem(G)) {
+          if (G === b) {
+            // nova unidade menor que a base: a base passa a ser B (1 bj = 2 un)
+            for (const u of Object.keys(F)) F[u] = F[u] * Q;
+            F[B] = 1;
+            b = B;
+          } else F[B] = F[G] / Q; // 1 cx = 5 kg, sabendo 1 cx = 50 bj -> 1 kg = 10 bj
+        } else return { erro: `Essa conversão não liga com a que ${n} já tem (${cxuTexto(atual)}). Use uma das unidades dela.` };
+        return { o: cxuMontar(atual.n, b, F) };
+      }
+
+      // ---------- estoque: uma linha só por produto ----------
+      // Junta (1) nomes iguais sem acento/maiúscula e (2) unidades que convertem para a base.
+      // Fica anotado no histórico do estoque. Roda sozinho (render) para quem mexe no estoque.
+      function estoqueJuntar() {
+        if (!pode("editar", "estoque")) return [];
+        const notas = [],
+          g = Date.now();
+        for (const [k, e] of Object.entries(ES)) {
+          if (!e || !Object.hasOwn(ES, k)) continue;
+          const f = fatorU(e.n, e.u),
+            d = fatoresDe(e.n),
+            u2 = f && d && e.u !== d.b ? d.b : e.u,
+            q2 = f && d && e.u !== d.b ? r2(e.q * f) : e.q,
+            k2 = sem(e.n) + "|" + u2;
+          if (k2 === k) continue;
+          const alvo = get(ES, k2) || { n: e.n, u: u2, q: 0 },
+            antes = alvo.q;
+          alvo.q = r2(antes + q2);
+          ES[k2] = alvo;
+          delete ES[k];
+          const txt =
+            u2 !== e.u
+              ? `${cap(e.n)}: ${fmt(e.q)} ${AB[e.u] || e.u} convertido para ${fmt(q2)} ${AB[u2] || u2} e juntado`
+              : `${cap(e.n)}: duas linhas com o mesmo nome juntadas`;
+          if (e.q) mov(g, "conv", alvo, r2(alvo.q - antes), txt);
+          notas.push(txt);
+        }
+        if (notas.length) {
+          salvarEst();
+          toast(notas.length === 1 ? notas[0] : `Estoque: ${notas.length} linhas juntadas (veja o histórico)`);
+        }
+        return notas;
+      }
+      let estJuntarT = 0;
+      function estoqueJuntarDepois() {
+        clearTimeout(estJuntarT);
+        estJuntarT = setTimeout(() => {
+          if (estoqueJuntar().length) render();
+        }, 1500);
+      }
+      // produto com estoque em duas unidades que não convertem (ex.: Pimenta Bode bj e kg sem conversão)
+      function estoqueSemConversao() {
+        const por = new Map();
+        for (const e of Object.values(ES)) {
+          const k = sem(e.n);
+          (por.get(k) || por.set(k, new Set()).get(k)).add(e.u);
+        }
+        const out = new Map();
+        for (const [k, us] of por) if (us.size > 1) out.set(k, [...us]);
+        return out;
+      }
 
       function toast(m) {
         const t = $("toast");
@@ -7623,6 +7744,7 @@
           : '<p class="vazio">Salve o primeiro pedido para montar a lista de compra.</p>';
         renderCli(cl);
         renderPendAnt();
+        estoqueJuntarDepois();
         abasArrumar();
         finAgendar();
         if ($("app").dataset.t === "fin" || $("app").dataset.d === "fin") renderFin();
@@ -7646,7 +7768,7 @@
           ? Object.entries(CXU)
               .map(
                 ([k, v]) =>
-                  `<div class="sv"><div><b class="pn">${esc(v.n)}</b> · 1 ${AB[v.g || "caixa"]} = ${v.q} ${esc(v.b)}</div><button data-k="${esc(k)}">Apagar</button></div>`,
+                  `<div class="sv"><div><b class="pn">${esc(v.n)}</b> · ${esc(cxuTexto(v))}</div><button data-k="${esc(k)}">Apagar</button></div>`,
               )
               .join("")
           : '<p class="mut">Nenhuma conversão cadastrada ainda.</p>';
@@ -8058,7 +8180,7 @@
             const f = d.closest("p"),
               g = f.querySelector(".cg").value,
               b = f.querySelector(".cb").value,
-              q = parseInt(f.querySelector(".cq").value, 10);
+              q = lerPreco(f.querySelector(".cq").value);
             if (!(q > 0)) {
               toast("Digite quantos cabem (ex.: 12)");
               return;
@@ -8067,10 +8189,14 @@
               toast("Os dois lados não podem ser iguais");
               return;
             }
-            CXU[sem(it.prod)] = { n: it.prod, g, q, b };
+            const j = cxuJuntar(it.prod, g, q, b);
+            if (j.erro) return void alert(j.erro);
+            if (j.conflito && !confirm(j.conflito)) return;
+            CXU[sem(it.prod)] = j.o;
             salvarMed();
+            estoqueJuntar();
             render();
-            toast("Salvo: 1 " + g + " de " + it.prod + " = " + q + " " + b);
+            toast("Salvo: " + cap(j.o.n) + ", " + cxuTexto(j.o));
             return;
           }
           if (d.dataset.pd === "cxn") {
@@ -8200,7 +8326,7 @@
       };
       $("cxAdd").onclick = () => {
         const p = $("cxP").value.trim().replace(/\s+/g, " ").toLowerCase(),
-          q = parseInt($("cxN").value, 10);
+          q = lerPreco($("cxN").value);
         if (!p || !(q > 0)) {
           toast("Preencha o produto e quantos cabem na caixa");
           return;
@@ -8209,12 +8335,17 @@
           toast("Os dois lados não podem ser iguais (ex.: 1 kg = 2 kg)");
           return;
         }
-        CXU[sem(p)] = { n: p, g: $("cxG").value, q, b: $("cxB").value };
+        const j = cxuJuntar(p, $("cxG").value, q, $("cxB").value);
+        if (j.erro) return void alert(j.erro);
+        if (j.igual) return void toast("Essa conversão já está cadastrada");
+        if (j.conflito && !confirm(j.conflito)) return;
+        CXU[sem(p)] = j.o;
         salvarMed();
         $("cxP").value = "";
         $("cxN").value = "";
+        estoqueJuntar(); // estoque que estava na unidade grande passa para a base
         render();
-        toast("Salvo: 1 " + $("cxG").value + " de " + p + " = " + q + " " + $("cxB").value);
+        toast("Salvo: " + cap(j.o.n) + ", " + cxuTexto(j.o));
       };
       $("cxl").onclick = (e) => {
         const b = e.target.closest("button[data-k]");
@@ -8257,6 +8388,7 @@
         pedido: "Pedido",
         entrega: "Entrega",
         corr: "Correção de conferência",
+        conv: "Conversão de unidade",
       };
       const tabR = (n, u) => {
         const r = rend(n);
@@ -8272,8 +8404,8 @@
               const r = rend(x.p);
               let u = x.u,
                 q = x.rec != null ? x.rec : x.q;
-              if (r && (u === bigU(x.p) || u === baseTab(x.p))) {
-                if (u === bigU(x.p)) q *= r;
+              if (r && fatorU(x.p, u)) {
+                q *= fatorU(x.p, u); // conversão (encadeada) para a unidade base
                 u = baseTab(x.p);
               }
               const k = sem(x.p) + "|" + u;
@@ -8340,9 +8472,10 @@
         if (!m) return NaN;
         const v = qtd(m[1].trim());
         if (isNaN(v)) return NaN;
-        if (!m[2] || u === bigU(n)) return v;
-        const r = tabR(n, u);
-        return r ? v * r : NaN;
+        if (!m[2] || u === "caixa") return v;
+        const fc = fatorU(n, "caixa"),
+          fu = fatorU(n, u);
+        return fc && fu ? (v * fc) / fu : NaN;
       }
       function renderEst() {
         const b = sem($("esB").value),
@@ -8353,6 +8486,7 @@
         const rows = [...m.entries()]
           .filter(([k, x]) => !b || sem(x.n).includes(b))
           .sort((a, c) => (sem(a[1].n) < sem(c[1].n) ? -1 : 1));
+        const semConv = estoqueSemConversao();
         $("est").innerHTML = rows.length
           ? rows
               .map(([k, x]) => {
@@ -8361,7 +8495,9 @@
                   r = tabR(x.n, x.u);
                 return (
                   `<div class="er" data-k="${esc(k)}" data-n="${esc(x.n)}" data-u="${x.u}"><div class="e1"><span class="pn">${esc(x.n)}</span><span class="mut">${AB[x.u]}</span><span class="ev">${fmt(q)}${r ? ` <small class="mut">(${fmt(r2(q / r))} ${bigAB(x.n)})</small>` : ""}</span>${en ? '<button class="xx" data-a="x" aria-label="Remover do estoque">✕</button>' : ""}</div>` +
-                  `<div class="ea"><input inputmode="decimal" placeholder="qtd (2, 1/2, 3cx)" aria-label="Quantidade de ${esc(x.n)}"><button data-a="in">+ Compra</button><button data-a="perda">− Perda</button><button data-a="cont">Contei</button></div></div>`
+                  `<div class="ea"><input inputmode="decimal" placeholder="qtd (2, 1/2, 3cx)" aria-label="Quantidade de ${esc(x.n)}"><button data-a="in">+ Compra</button><button data-a="perda">− Perda</button><button data-a="cont">Contei</button></div>` +
+                  (semConv.has(sem(x.n)) ? `<div class="mut esAv">Estoque em ${semConv.get(sem(x.n)).map((u) => AB[u] || u).join(" e ")}. Cadastre a conversão em Medidas para juntar numa linha só.</div>` : "") +
+                  `</div>`
                 );
               })
               .join("")
@@ -8524,7 +8660,7 @@
         }
         const r = rend(n);
         if (r) {
-          if (u === bigU(n)) q *= r;
+          if (fatorU(n, u)) q *= fatorU(n, u);
           u = baseTab(n);
         } // produto de tabela: guarda em bandeja/unidade
         const k = sem(n) + "|" + u;
@@ -9821,8 +9957,8 @@ Ele continua em "Falta comprar".`)) return;
             const r = rend(x.p);
             let u = x.u,
               q = x.rec;
-            if (r && (u === bigU(x.p) || u === baseTab(x.p))) {
-              if (u === bigU(x.p)) q *= r;
+            if (r && fatorU(x.p, u)) {
+              q *= fatorU(x.p, u); // conversão (encadeada) para a unidade base
               u = baseTab(x.p);
             }
             const k = sem(x.p) + "|" + u,
@@ -9908,8 +10044,8 @@ Ele continua em "Falta comprar".`)) return;
               const r = rend(x.p);
               let u = x.u,
                 q = x.rec;
-              if (r && (u === bigU(x.p) || u === baseTab(x.p))) {
-                if (u === bigU(x.p)) q *= r;
+              if (r && fatorU(x.p, u)) {
+                q *= fatorU(x.p, u); // conversão (encadeada) para a unidade base
                 u = baseTab(x.p);
               }
               movEst("in", sem(x.p) + "|" + u, x.p, u, q);
