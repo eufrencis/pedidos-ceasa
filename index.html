@@ -2403,6 +2403,20 @@
         margin-top: 10px;
         font-size: 14px;
       }
+      #nomeDlg {
+        width: min(420px, 94vw);
+      }
+      .nmL {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font-size: 14px;
+        margin-top: 6px;
+      }
+      .nmObs {
+        margin: 4px 0 6px;
+        font-size: 12.5px;
+      }
 </style>
   </head>
   <body>
@@ -5203,7 +5217,7 @@
         });
         mkPdf(
           "Lista de entregas",
-          `${nomeLista} · ${lista.length} clientes · ${new Date().toLocaleDateString("pt-BR")}`,
+          `${nomeVisivel()} · ${lista.length} clientes · ${new Date().toLocaleDateString("pt-BR")}`,
           cols,
           rows,
           "entregas",
@@ -5258,7 +5272,7 @@
         }
         mkPdf(
           "Romaneio de entrega",
-          `${nomeLista} · ${lista.length} clientes · ${new Date().toLocaleDateString("pt-BR")}`,
+          `${nomeVisivel()} · ${lista.length} clientes · ${new Date().toLocaleDateString("pt-BR")}`,
           cols,
           rows,
           "romaneio",
@@ -6483,7 +6497,7 @@
         let aberta = null;
         if (tAb >= ini && tAb < fim) {
           const v = finVendas(lin().join("\n"), pdiaLer(), lj(K.ent, {}), corLer());
-          if (Object.keys(v.cli).length) listas.push((aberta = { t: tAb, nome: (nomeLista || "Lista") + " (aberta)", aberta: true, ...v }));
+          if (Object.keys(v.cli).length) listas.push((aberta = { t: tAb, nome: nomeVisivel() + " (aberta)", aberta: true, ...v }));
         }
         listas.sort((x, y) => x.t - y.t);
         const V = rr(listas.reduce((s2, x) => s2 + x.tot, 0)),
@@ -6618,7 +6632,7 @@
         let h = "";
         // lista aberta
         h +=
-          `<div class="fnAb"><div class="fnAbT"><b>Lista aberta agora</b><span class="mut">${esc(nomeLista || "")}</span></div>` +
+          `<div class="fnAb"><div class="fnAbT"><b>Lista aberta agora</b><span class="mut">${esc(nomeVisivel())}</span></div>` +
           `<div class="fnK3"><div><span>Vendido</span><b>${brl(ab.tot)}</b>${ab.sp ? `<small>${ab.sp} item(ns) sem preço</small>` : ""}</div>` +
           `<div><span>Comprado</span><b>${brl(ab.ct)}</b><small>${ab.nc} compra(s)${ab.cs ? ` · ${ab.cs} sem preço` : ""}</small></div>` +
           `<div><span>Resultado</span><b class="${resA < 0 ? "neg" : "pos"}">${sinal(resA)}</b></div></div></div>`;
@@ -7083,41 +7097,9 @@
         }
         dlVazia = vazia;
       }
-      // botão "dia 10/12" ao lado do nome da lista: toque para trocar o dia
+      // (o dia aparece no próprio nome da lista, no topo; trocar: tocar no nome)
       function dlMostrar() {
-        let b = $("dlB");
-        if (!b) {
-          b = document.createElement("button");
-          b.id = "dlB";
-          b.type = "button";
-          b.className = "lnkB";
-          b.title = "Dia de trabalho desta lista (toque para trocar)";
-          const inp = document.createElement("input");
-          inp.type = "date";
-          inp.id = "dlIn";
-          inp.className = "dlIn";
-          inp.setAttribute("aria-label", "Dia de trabalho da lista");
-          $("nome").after(b, inp);
-          b.onclick = () => {
-            inp.value = dataLista();
-            try {
-              inp.showPicker();
-            } catch (e) {
-              inp.hidden = false;
-              inp.focus();
-            }
-          };
-          inp.onchange = () => {
-            if (!inp.value) return;
-            dataListaMudar(inp.value);
-            inp.hidden = true;
-            render();
-            toast("Esta lista conta no dia " + diaTxt(inp.value));
-          };
-          inp.hidden = true;
-        }
         dlMarcar();
-        b.textContent = "dia " + diaTxt(dataLista());
       }
 
       // ---------- entregas que ficam para depois (de listas já fechadas) ----------
@@ -7506,6 +7488,50 @@
         return depois;
       }
 
+      // ---------- nome da lista no topo: o dia de trabalho ----------
+      // Nome automático = "Lista de 11/12" (segunda lista do mesmo dia: "Lista de 11/12 (2)").
+      // Nome dado pela pessoa: "Rodada da tarde · 11/12". A hora em que a lista começou fica só na janela.
+      const nomeAuto = (n) => !n || /^Lista \d\d\/\d\d \d\d:\d\d$/.test(n) || /^Lista de \d\d\/\d\d( \(\d+\))?$/.test(n);
+      function nomeVisivel() {
+        const d = dataLista();
+        if (!nomeAuto(nomeLista)) return `${nomeLista} · ${diaTxt(d)}`;
+        const antes = CONS.filter((c) => c.dl === d && c.lid !== (lget(K.lid) || "")).length;
+        return `Lista de ${diaTxt(d)}${antes ? ` (${antes + 1})` : ""}`;
+      }
+      function nomeAbrir() {
+        let d = $("nomeDlg");
+        if (!d) {
+          d = document.createElement("dialog");
+          d.id = "nomeDlg";
+          document.body.appendChild(d);
+        }
+        const x = dlLer(),
+          ini = x.t || +(lget(K.lid) || 0),
+          quando = ini ? new Date(ini).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+        d.innerHTML =
+          `<h2 style="margin:0 0 10px;font-size:17px">Lista</h2>` +
+          `<label class="nmL">Dia de trabalho <input type="date" id="nmDia" value="${dataLista()}"></label>` +
+          `<p class="mut nmObs">Vendas e compras desta lista contam nesse dia no Financeiro.</p>` +
+          `<label class="nmL">Nome (opcional) <input id="nmNome" maxlength="40" placeholder="automático: Lista de ${diaTxt(dataLista())}" value="${nomeAuto(nomeLista) ? "" : esc(nomeLista)}"></label>` +
+          (quando ? `<p class="mut nmObs">${x.t ? "Primeiro pedido colado" : "Lista começou"} em ${quando}.</p>` : "") +
+          `<div class="bar2" style="margin-top:10px"><button type="button" class="pri" data-nm="ok">Salvar</button><button type="button" data-nm="">Cancelar</button></div>`;
+        d.onclick = (e) => {
+          const b = e.target.closest("button[data-nm]");
+          if (!b) return;
+          if (b.dataset.nm) {
+            const dia = $("nmDia").value,
+              nm = $("nmNome").value.trim();
+            if (dia && dia !== dataLista()) dataListaMudar(dia);
+            const novo = nm || (nomeAuto(nomeLista) ? nomeLista : novoNome());
+            if (novo !== nomeLista) nomeLista = novo;
+            render();
+            toast("Lista: " + nomeVisivel());
+          }
+          d.close();
+        };
+        d.showModal();
+      }
+
       // =====================================================================
       // Caminho do produto (toque no nome em "Total dos pedidos")
       //   quem pediu (e se já recebeu), entregas pendentes de listas fechadas,
@@ -7821,8 +7847,8 @@
         lset(K.a, a);
         lset(K.c, n);
         lset(K.n, nomeLista);
-        $("nome").textContent = nomeLista;
         dlMostrar();
+        $("nome").textContent = nomeVisivel(); // "Lista de 11/12"
         if (!lin().join("").trim() && Object.keys(PD).length) {
           PD = {}; // lista vazia (Nova lista, Zerar, Consolidar): esquece as decisões
           lset(K.pd, "{}");
@@ -8119,19 +8145,13 @@
           () => toast("Cole na caixa pelo teclado e confirme os clientes"),
         );
       };
-      $("nome").onclick = () => {
-        const v = prompt("Nome da lista", nomeLista);
-        if (v && v.trim()) {
-          nomeLista = v.trim();
-          render();
-        }
-      };
+      $("nome").onclick = () => nomeAbrir();
 
       function arquivar() {
         const t = $("txt").value;
         if (!t.trim()) return;
         const h = hist();
-        h.unshift({ id: Date.now(), nome: nomeLista, texto: t, lid: lget(K.lid) || "", pdia: lget(K.pdia) || "{}", ent: lget(K.ent) || "{}" });
+        h.unshift({ id: Date.now(), nome: nomeVisivel(), texto: t, lid: lget(K.lid) || "", pdia: lget(K.pdia) || "{}", ent: lget(K.ent) || "{}" });
         lset(K.h, JSON.stringify(h));
       }
       $("limpar").onclick = () => {
@@ -8357,7 +8377,7 @@
             d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
         mkPdf(
           "Naturalle Hortifruti",
-          nomeLista + " · " + cl.size + " clientes · " + L.rows.length + " produtos · gerado em " + dt,
+          nomeVisivel() + " · " + cl.size + " clientes · " + L.rows.length + " produtos · gerado em " + dt,
           [
             { h: "PRODUTO", x: 42 },
             { h: "PEDIDO", x: 300, r: 1 },
@@ -9046,7 +9066,7 @@
             "pedido",
             x,
             r2(x.q - antes),
-            nomeLista + (falt > 0 ? " · faltou " + fmt(falt) : ""),
+            nomeVisivel() + (falt > 0 ? " · faltou " + fmt(falt) : ""),
           );
           rr.push({
             k,
@@ -9062,7 +9082,7 @@
           id: g,
           g,
           t: g,
-          nome: nomeLista,
+          nome: nomeVisivel(),
           texto: tx,
           rows: rr,
           pend: pendN,
@@ -9072,7 +9092,7 @@
           cor: JSON.stringify(corLer()),
           dl: dataLista(), // dia de trabalho (o Financeiro conta a lista nesse dia)
         });
-        pendCriar(depois, g, dataLista(), nomeLista); // quem fica para entregar depois
+        pendCriar(depois, g, dataLista(), nomeVisivel()); // quem fica para entregar depois
         lset(K.cs, tx);
         $("txt").value = "";
         limparDia();
