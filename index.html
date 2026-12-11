@@ -2326,6 +2326,14 @@
         font-size: 12.5px;
         margin-top: 4px;
       }
+      details.antes {
+        margin-top: 10px;
+      }
+      details.antes > summary {
+        color: var(--mut);
+        cursor: pointer;
+        padding: 6px 0;
+      }
 </style>
   </head>
   <body>
@@ -8617,6 +8625,7 @@
             st: "ag",
             auto: true,
             dl: dataLista(),
+            lid: lget(K.lid) || "",
           };
           COMP.unshift(c);
         }
@@ -8679,6 +8688,23 @@
       // Consolidar (aba Compra): desconta do estoque tudo que está na lista atual (sem passar de zero).
       // Se faltar estoque de algum produto, avisa qual é e deixa voltar para adicionar o estoque.
       $("cons").onclick = async () => {
+        const semConf = COMP.filter((c) => c.st === "ag" && compraDaLista(c));
+        if (
+          semConf.length &&
+          !confirm(
+            `${semConf.length} compra(s) desta lista ainda não foram conferidas: ${semConf.map((c) => cap(c.f)).join(", ")}.\n\nOK = fechar mesmo assim (elas continuam em 4 Conferir, marcadas com o dia desta lista)\nCancelar = conferir agora`,
+          )
+        ) {
+          aba("cmp");
+          return;
+        }
+        if (semConf.some((c) => !c.dl || c.lid === undefined)) {
+          for (const c of semConf) {
+            if (!c.dl) c.dl = dataLista(); // o custo continua no dia desta lista
+            if (c.lid === undefined) c.lid = lget(K.lid) || "";
+          }
+          salvarComp();
+        }
         // quem ainda não recebeu tudo: entrega depois (fica pendente), não vai mais ou já saiu
         let depois = [];
         const naoResolvidos = clientesSemEntrega();
@@ -9356,10 +9382,34 @@
             : `<span class="wn">${d < 0 ? "faltou" : "sobrou"} ${fmt(Math.abs(d))} ${AB[x.u]}</span>`;
       };
       const SEL = new Set(),
-        LIM = { cp: 8, cf: 8, con: 10 }; // SEL = conferidas marcadas para o PDF; LIM = quantas linhas mostrar de cada lista
+        LIM = { cp: 8, cf: 8, con: 10, cpa: 10, cfa: 10 }; // SEL = conferidas marcadas para o PDF; LIM = quantas linhas mostrar de cada lista
       const mais = (k, tot) =>
         tot > LIM[k]
           ? `<button class="mais" data-m="${k}">Ver mais (${tot - LIM[k]})</button>`
+          : "";
+      // compra é da lista aberta? (mesmo "dia da lista"; compra antiga sem dia: feita depois do último fechamento)
+      //   (a compra guarda a lista em que foi feita; compra antiga sem isso: feita depois do último fechamento)
+      function compraDaLista(c) {
+        if (c.lid !== undefined) return c.lid === (lget(K.lid) || "");
+        const ult = CONS.length ? CONS[0].t || CONS[0].id : 0;
+        return (c.t || c.id) > ult;
+      }
+      // "Ver compras de listas anteriores" continua aberto ao redesenhar
+      const ANT = new Set();
+      document.addEventListener(
+        "toggle",
+        (e) => {
+          const d = e.target;
+          if (d.dataset && d.dataset.ant) d.open ? ANT.add(d.dataset.ant) : ANT.delete(d.dataset.ant);
+        },
+        true,
+      );
+      const antesHtml = (id, titulo, lista, linha) =>
+        lista.length
+          ? `<details class="det antes" data-ant="${id}"${ANT.has(id) ? " open" : ""}><summary>${titulo} (${lista.length})</summary>` +
+            lista.slice(0, LIM[id]).map(linha).join("") +
+            mais(id, lista.length) +
+            `</details>`
           : "";
       function renderComp() {
         const pen = COMP.filter((c) => c.st === "ag"),
@@ -9371,21 +9421,20 @@
             pen.length || "";
         $("bM").textContent = (+$("bP").textContent || 0) + pen.length || "";
         fillFl();
-        $("cpL").innerHTML = COMP.length
-          ? COMP.slice(0, LIM.cp)
-              .map(
-                (c) =>
-                  `<div class="sv" data-id="${c.id}"><div><b>${esc(cap(c.f))}</b> <span class="mut">· ${esc(cap(c.c) || "sem comprador")} · ${dtf(c.t)}${c.dl ? " · lista " + diaTxt(c.dl) : ""}</span><div class="mut">${c.its.map((x) => fmt(x.q) + " " + AB[x.u] + " " + esc(x.p)).join(" · ")}</div>${c.st === "ag" ? '<span class="wn">aguardando conferência</span>' : '<span class="ok">conferida</span>'}</div><div><button data-a="del">Apagar</button></div></div>`,
-              )
-              .join("") + mais("cp", COMP.length)
-          : '<p class="mut">Nenhuma compra registrada ainda.</p>';
+        const cpNa = COMP.filter((c) => c.st === "ag" || compraDaLista(c)),
+          cpAnt = COMP.filter((c) => !(c.st === "ag" || compraDaLista(c)));
+        const linhaCp = (c) =>
+                  `<div class="sv" data-id="${c.id}"><div><b>${esc(cap(c.f))}</b> <span class="mut">· ${esc(cap(c.c) || "sem comprador")} · ${dtf(c.t)}${c.dl ? " · lista " + diaTxt(c.dl) : ""}</span><div class="mut">${c.its.map((x) => fmt(x.q) + " " + AB[x.u] + " " + esc(x.p)).join(" · ")}</div>${c.st === "ag" ? '<span class="wn">aguardando conferência</span>' : '<span class="ok">conferida</span>'}</div><div><button data-a="del">Apagar</button></div></div>`;
+        $("cpL").innerHTML =
+          (cpNa.length ? cpNa.slice(0, LIM.cp).map(linhaCp).join("") + mais("cp", cpNa.length) : '<p class="mut">Nenhuma compra registrada nesta lista ainda.</p>') +
+          antesHtml("cpa", "Ver compras de listas anteriores", cpAnt, linhaCp);
         $("cfL").innerHTML =
           (pen.length
             ? `<div class="hd"><b>Esperando conferência (${pen.length})</b><button data-pdf="pen">Imprimir folha para conferir</button></div>` +
               pen
                 .map(
                   (c) =>
-                    `<div class="cf" data-id="${c.id}"><div class="hd"><div><b>${esc(cap(c.f))}</b><div class="mut">Comprador: ${esc(cap(c.c) || "-")} · ${dtf(c.t)}${podePC() ? " · " + pcResumo(c) : ""}</div></div><span class="cfBt">${podePC() ? `<button data-pcp="${c.id}">Preços</button>` : ""}<button data-a="all">Preencher tudo</button></span></div>` +
+                    `<div class="cf" data-id="${c.id}"><div class="hd"><div><b>${esc(cap(c.f))}</b><div class="mut">Comprador: ${esc(cap(c.c) || "-")} · ${dtf(c.t)}${c.dl && !compraDaLista(c) ? " · da lista de " + diaTxt(c.dl) : ""}${podePC() ? " · " + pcResumo(c) : ""}</div></div><span class="cfBt">${podePC() ? `<button data-pcp="${c.id}">Preços</button>` : ""}<button data-a="all">Preencher tudo</button></span></div>` +
                     c.its
                       .map(
                         (x, i) =>
@@ -9396,18 +9445,22 @@
                 )
                 .join("")
             : '<p class="vazio">Nenhuma compra esperando conferência.</p>') +
-          (fim.length
-            ? `<details class="det" open><summary>Conferidas (${fim.length})</summary><div class="hd" style="margin:8px 0"><label class="chk"><input type="checkbox" id="pkAll"${ns === fim.length ? " checked" : ""}> Marcar todas</label><button data-pdf="fim">PDF das marcadas${ns ? " (" + ns + ")" : ""}</button></div>` +
-              fim
-                .slice(0, LIM.cf)
-                .map((c) => {
+          (() => {
+            const fimNa = fim.filter(compraDaLista),
+              fimAnt = fim.filter((c) => !compraDaLista(c));
+            const linhaCf = (c) => {
                   const dv = c.its.filter((x) => dif(x));
                   return `<div class="sv"><label class="chk" style="align-self:flex-start;padding-top:3px"><input type="checkbox" class="pk" data-id="${c.id}"${SEL.has(c.id) ? " checked" : ""} aria-label="Marcar para o PDF"></label><div style="flex:1"><b>${esc(cap(c.f))}</b> <span class="mut">· conferida por ${esc(cap(c.por) || "-")} · ${dtf(c.tc || c.t)}</span><div>${dv.length ? dv.map((x) => `<span class="wn">${esc(x.p)}: ${(dif(x) < 0 ? "faltou " : "sobrou ") + fmt(Math.abs(dif(x))) + " " + AB[x.u]}</span>`).join(" · ") : '<span class="ok">tudo certo ✓</span>'}${c.obs ? `<div class="mut">${esc(c.obs)}</div>` : ""}${podePC() ? `<div class="mut">${pcResumo(c)}</div>` : ""}</div><span class="cfBt" style="align-self:center">${podePC() ? `<button data-pcp="${c.id}">Preços</button>` : ""}<button data-cr="${c.id}">Corrigir</button></span></div></div>`;
-                })
-                .join("") +
-              mais("cf", fim.length) +
-              "</details>"
-            : "");
+            };
+            return (
+              (fimNa.length
+                ? `<details class="det" open><summary>Conferidas nesta lista (${fimNa.length})</summary><div class="hd" style="margin:8px 0"><label class="chk"><input type="checkbox" id="pkAll"${ns && ns === fimNa.length ? " checked" : ""}> Marcar todas</label><button data-pdf="fim">PDF das marcadas${ns ? " (" + ns + ")" : ""}</button></div>` +
+                  fimNa.slice(0, LIM.cf).map(linhaCf).join("") +
+                  mais("cf", fimNa.length) +
+                  "</details>"
+                : "") + antesHtml("cfa", "Ver conferidas de listas anteriores", fimAnt, linhaCf)
+            );
+          })();
       }
       $("cfL").addEventListener("change", (e) => {
         const i = e.target;
@@ -9416,7 +9469,7 @@
           else SEL.delete(+i.dataset.id);
           renderComp();
         } else if (i.id === "pkAll") {
-          COMP.filter((c) => c.st !== "ag").forEach((c) => {
+          COMP.filter((c) => c.st !== "ag" && compraDaLista(c)).forEach((c) => {
             if (i.checked) SEL.add(c.id);
             else SEL.delete(c.id);
           });
@@ -9704,6 +9757,7 @@ Ele continua em "Falta comprar".`)) return;
           its: marc.map(({ f: _f, sel: _s, pv: _p, alvo: _a, u0: _u, ja: _j, ...it }) => it),
           st: "ag",
           dl: $("cpDl").value || dataLista(), // de qual lista (dia de trabalho) é esta compra
+          lid: lget(K.lid) || "", // de qual lista (para a Conferência começar vazia na lista nova)
         });
         $("cpDl").value = dataLista();
         if (podePC()) {
