@@ -2417,6 +2417,24 @@
         margin: 4px 0 6px;
         font-size: 12.5px;
       }
+      /* estoque negativo */
+      .ev.neg {
+        color: var(--erri);
+      }
+      .negT {
+        display: block;
+        font-weight: 400;
+        font-size: 11.5px;
+        color: var(--erri);
+      }
+      #negDlg {
+        width: min(440px, 94vw);
+      }
+      #negDlg .fqB {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
 </style>
   </head>
   <body>
@@ -4526,7 +4544,7 @@
             for (const [ke, y] of paraEstoque(c, x.k, x.q / tot)) {
               const e = get(ES, ke) || { n: y.n, u: y.u, q: 0 },
                 antes = e.q;
-              e.q = Math.max(0, r2(antes - y.q));
+              e.q = r2(antes - y.q); // pode ficar negativo: vendido antes de lançar a compra
               ES[ke] = e;
               const d = r2(e.q - antes),
                 semEst = r2(y.q - antes);
@@ -6664,6 +6682,15 @@
         h += `<h3 class="sub">Produtos que mais dão lucro</h3>`;
         h += bons.length ? bons.map(linhaP).join("") : '<p class="mut">Precisa ter preço de venda e de compra do mesmo produto, na mesma unidade.</p>';
         if (ruins.length) h += `<h3 class="sub neg">Vendendo abaixo do custo</h3>` + ruins.map(linhaP).join("");
+        // vendido sem nenhuma compra no período: o custo não entrou (esqueceu de lançar? compra do tio?)
+        const semCusto = d.prods.filter((p) => p.vq > 0 && !p.cq).sort((a2, b2) => b2.vv - a2.vv);
+        if (semCusto.length)
+          h +=
+            `<h3 class="sub">Vendido sem compra no período</h3>` +
+            `<p class="mut fnObs" style="margin:-4px 0 4px">O custo desses produtos não entrou. O lucro está maior que o real: falta lançar a compra?</p>` +
+            semCusto
+              .map((p) => `<button type="button" class="fnL" data-fp="${esc(p.k)}"><span>${esc(cap(p.n))} <small class="mut">${fmt(p.vq)} ${un(p.u)} vendido(s)</small></span><b>${brl(p.vv)} ›</b></button>`)
+              .join("");
         // clientes
         h += `<h3 class="sub">Clientes que mais compram</h3>`;
         const topC = d.clientes.filter((c) => c.v > 0);
@@ -7229,7 +7256,7 @@
         for (const [k, y] of need) {
           const e = get(ES, k) || { n: y.n, u: y.u, q: 0 },
             antes = e.q;
-          e.q = Math.max(0, r2(antes - y.q));
+          e.q = r2(antes - y.q); // pode ficar negativo: vendido antes de lançar a compra
           ES[k] = e;
           mov(g, "entrega", e, r2(e.q - antes), `${p.cli}, pendente da lista de ${diaTxt(p.dl)}`);
         }
@@ -8004,14 +8031,16 @@
               (r.tab && l.f ? " · sobra " + fmt(l.sobra) + " " + u : "");
           const pct =
               r.total > 0
-                ? Math.min(100, Math.round((l.q / r.total) * 100))
+                ? Math.max(0, Math.min(100, Math.round((l.q / r.total) * 100)))
                 : 0,
             sob = r2(l.q - r.total);
           const pedTxt = l.ped
             ? ` · já comprado, aguardando conferência: ${fmt(l.ped)} ${u}`
             : "";
           const st0 =
-            l.q <= 0
+            l.q < 0
+              ? `Estoque negativo: ${fmt(-l.q)} ${u} já saíram antes de lançar a compra (entram no Falta)`
+              : l.q <= 0
               ? "Sem estoque"
               : l.f
                 ? `Estoque cobre ${fmt(l.q)} de ${fmt(r.total)} ${u} (${pct}%)`
@@ -8738,20 +8767,61 @@
         });
         if (MV.length > 300) MV.length = 300;
       }
-      function movEst(a, k, n, u, v) {
+      function movEst(a, k, n, u, v, jaPerguntou) {
         // a: in (compra), perda, cont (contagem)
         const x = get(ES, k) || { n, u, q: 0 },
           antes = x.q;
+        if (a === "cont" && antes < 0 && !jaPerguntou) return negContagem(k, n, u, v, antes);
         x.q =
           a === "in"
             ? r2(antes + v)
             : a === "perda"
-              ? Math.max(0, r2(antes - v))
+              ? antes <= 0
+                ? antes
+                : Math.max(0, r2(antes - v))
               : r2(v);
         ES[k] = x;
         mov(Date.now(), a, x, r2(x.q - antes));
         salvarEst();
         toast(TIPO[a] + " registrada: " + n);
+      }
+      // "Abacate está em −15 cx": zerar pela contagem esconde o custo dessas caixas
+      function negContagem(k, n, u, v, antes) {
+        let d = $("negDlg");
+        if (!d) {
+          d = document.createElement("dialog");
+          d.id = "negDlg";
+          document.body.appendChild(d);
+        }
+        const falta = r2(-antes),
+          un = AB[u] || u;
+        d.innerHTML =
+          `<h2 style="margin:0 0 6px;font-size:17px">${esc(cap(n))}</h2>` +
+          `<p style="margin:0 0 6px">Está em <b>${fmt(antes)} ${un}</b>: saíram antes de lançar a compra.</p>` +
+          `<p class="mut" style="margin:0 0 10px">Se você só ${v ? "corrigir para " + fmt(v) + " " + un : "zerar"}, o custo dessas ${fmt(falta)} ${un} não entra no Financeiro.</p>` +
+          `<div class="fqB"><button type="button" class="pri" data-ng="compra">Lançar a compra dessas ${fmt(falta)} ${un}</button>` +
+          `<button type="button" data-ng="contar">${v ? "Corrigir para " + fmt(v) + " " + un : "Zerar"} mesmo assim</button>` +
+          `<button type="button" data-ng="">Cancelar</button></div>`;
+        d.onclick = (e) => {
+          const b = e.target.closest("button[data-ng]");
+          if (!b) return;
+          d.close();
+          if (b.dataset.ng === "contar") {
+            movEst("cont", k, n, u, v, true);
+            render();
+          } else if (b.dataset.ng === "compra") {
+            // vai para a lista de compra: escolhe o fornecedor e fecha (ao conferir, o negativo zera)
+            const ja = CPD.find((x) => sem(x.p) + "|" + x.u === k);
+            if (ja) ja.q = r2(Math.max(ja.q, falta)), (ja.sel = true);
+            else CPD.push({ p: n, u, q: falta, rec: null, sel: true });
+            renderCpd();
+            aba("buy");
+            const sg = document.querySelector('#cpSeg [data-v="reg"]');
+            if (sg) sg.click();
+            toast(`${cap(n)}: ${fmt(falta)} ${un} na lista de compra. Escolha o fornecedor e feche.`);
+          }
+        };
+        d.showModal();
       }
       function lerQ(s, n, u) {
         // "2", "1/2", "meia", "3cx" -> número (NaN se não entender)
@@ -8784,7 +8854,7 @@
                   q = en ? en.q : 0,
                   r = tabR(x.n, x.u);
                 return (
-                  `<div class="er" data-k="${esc(k)}" data-n="${esc(x.n)}" data-u="${x.u}"><div class="e1"><span class="pn">${esc(x.n)}</span><span class="mut">${AB[x.u]}</span><span class="ev">${fmt(q)}${r ? ` <small class="mut">(${fmt(r2(q / r))} ${bigAB(x.n)})</small>` : ""}</span>${en ? '<button class="xx" data-a="x" aria-label="Remover do estoque">✕</button>' : ""}</div>` +
+                  `<div class="er" data-k="${esc(k)}" data-n="${esc(x.n)}" data-u="${x.u}"><div class="e1"><span class="pn">${esc(x.n)}</span><span class="mut">${AB[x.u]}</span><span class="ev${q < 0 ? " neg" : ""}">${fmt(q)}${r ? ` <small class="mut">(${fmt(r2(q / r))} ${bigAB(x.n)})</small>` : ""}${q < 0 ? ' <small class="negT">falta lançar compra</small>' : ""}</span>${en ? '<button class="xx" data-a="x" aria-label="Remover do estoque">✕</button>' : ""}</div>` +
                   `<div class="ea"><input inputmode="decimal" placeholder="qtd (2, 1/2, 3cx)" aria-label="Quantidade de ${esc(x.n)}"><button data-a="in">+ Compra</button><button data-a="perda">− Perda</button><button data-a="cont">Contei</button></div>` +
                   (semConv.has(sem(x.n)) ? `<div class="mut esAv">Estoque em ${semConv.get(sem(x.n)).map((u) => AB[u] || u).join(" e ")}. Cadastre a conversão em Medidas para juntar numa linha só.</div>` : "") +
                   `</div>`
@@ -8980,6 +9050,19 @@
           aba("cmp");
           return;
         }
+        const negs = Object.values(ES).filter((e) => e && e.q < 0);
+        if (
+          negs.length &&
+          !confirm(
+            `${negs.length} produto(s) com estoque negativo (vendido antes de lançar a compra):\n\n${negs
+              .slice(0, 12)
+              .map((e) => `${cap(e.n)}: ${fmt(e.q)} ${AB[e.u] || e.u}`)
+              .join("\n")}${negs.length > 12 ? "\n…" : ""}\n\nOK = fechar mesmo assim (o negativo passa para a próxima lista)\nCancelar = lançar a compra antes`,
+          )
+        ) {
+          aba("buy");
+          return;
+        }
         if (semConf.some((c) => !c.dl || c.lid === undefined)) {
           for (const c of semConf) {
             if (!c.dl) c.dl = dataLista(); // o custo continua no dia desta lista
@@ -9058,8 +9141,8 @@
             tot = Math.max(0, proprio(r)),
             x = get(ES, k) || { n: r.p, u: r.un, q: 0 },
             antes = x.q,
-            falt = r2(tot - antes);
-          x.q = Math.max(0, r2(antes - tot));
+            falt = r2(tot - Math.max(antes, 0)); // negativo de antes não é falta desta lista
+          x.q = r2(antes - tot);
           ES[k] = x;
           mov(
             g,
@@ -9125,7 +9208,7 @@
         }
         for (const r of c.rows) {
           const x = get(ES, r.k);
-          if (x) x.q = Math.max(0, r2(x.q - r.d));
+          if (x) x.q = r2(x.q - r.d);
         }
         MV = MV.filter((m) => m.g !== c.g);
         CONS = CONS.filter((x) => x.id !== c.id);
@@ -9257,7 +9340,7 @@
           return;
         for (const m of gr) {
           const x = get(ES, m.k);
-          if (x) x.q = Math.max(0, r2(x.q - m.d));
+          if (x) x.q = r2(x.q - m.d);
         }
         MV = MV.filter((m) => m.g !== g);
         if (gr[0].tipo === "pedido") lset(K.cs, "");
@@ -10301,7 +10384,7 @@ Ele continua em "Falta comprar".`)) return;
               es = get(ES, k);
             if (!es) continue;
             const antes = es.q;
-            es.q = Math.max(0, r2(antes - q));
+            es.q = r2(antes - q);
             ES[k] = es;
             mov(Date.now(), "corr", es, r2(es.q - antes), "conferência de " + cap(c.f) + " reaberta");
           }
