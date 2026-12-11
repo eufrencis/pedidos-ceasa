@@ -2435,6 +2435,44 @@
         flex-direction: column;
         gap: 8px;
       }
+      .conCliT {
+        margin: 10px 0 4px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--mut, #667);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .conCli {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        align-items: center;
+        gap: 2px 10px;
+        padding: 7px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .conCli .ccN b {
+        display: block;
+      }
+      .conCli .ccN .mut {
+        font-size: 12px;
+      }
+      .conCli .ccT {
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      .conCli button {
+        padding: 4px 12px;
+      }
+      .conCli .ccI {
+        grid-column: 1 / -1;
+        font-size: 12px;
+      }
+      .conBusca {
+        margin-bottom: 12px;
+        padding-bottom: 6px;
+        border-bottom: 1px dashed var(--line, #ccd);
+      }
 </style>
   </head>
   <body>
@@ -7811,6 +7849,68 @@
         return out;
       }
 
+      // ---------- Consolidados: pedidos de cada cliente numa lista já fechada ----------
+      // Refaz a conta do cliente com o que ficou guardado naquela lista (pedidos, preços do dia,
+      // entregas e correções). Só leitura: não reabre a lista nem mexe no estoque.
+      function consClientes(c) {
+        const pd = jsonOu(c.pdia, {}),
+          precos = (pd && pd.c) || {},
+          ent = jsonOu(c.ent, {});
+        let cl;
+        corFora = c.cor ? jsonOu(c.cor, null) : null; // correções daquela lista, não as de hoje
+        try {
+          cl = parse(c.texto || "").cl;
+        } catch (e) {
+          cl = new Map();
+        } finally {
+          corFora = null;
+        }
+        return [...cl.values()]
+          .map((x) => ({ c: x, conta: contaCli(x, precos, ent) }))
+          .sort((a, b) => a.c.nome.localeCompare(b.c.nome, "pt-BR"));
+      }
+      // dia da lista ("11/12"): o dia escolhido ao fechar; nas listas antigas, o dia em que foi fechada
+      const consDia = (c) => (c.dl ? diaTxt(c.dl) : new Date(c.t || c.id).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }));
+      // itens que o cliente levou (o que "não vai" fica de fora, igual ao PDF)
+      const consItens = (conta) =>
+        conta.linhas
+          .filter((x) => x.qc > 0)
+          .map((x) => `${fmt(x.qc)} ${AB[x.un]} ${x.produto}`)
+          .join(", ");
+      function consLinhaCli(c, i, x, comLista) {
+        const n = x.conta.linhas.filter((y) => y.qc > 0).length,
+          tot = x.conta.faltam ? "sem preço em " + x.conta.faltam + (x.conta.faltam > 1 ? " itens" : " item") : brl(x.conta.total),
+          dia = consDia(c),
+          lista = sem(c.nome || "").includes(dia) ? c.nome : (c.nome ? c.nome + " · " : "") + "lista de " + dia;
+        return (
+          `<div class="conCli"><div class="ccN"><b>${esc(x.c.nome)}</b>${comLista ? `<span class="mut">${esc(lista)}</span>` : ""}</div>` +
+          `<span class="ccT">${n} ${n === 1 ? "item" : "itens"} · <b>${tot}</b></span>` +
+          `<button data-a="pdfc" data-id="${c.id}" data-i="${i}">PDF</button>` +
+          (comLista ? `<div class="ccI mut">${esc(consItens(x.conta))}</div>` : "") +
+          `</div>`
+        );
+      }
+      // parte "Clientes" dentro de uma lista fechada (montada só quando a lista é aberta)
+      function consClientesHtml(c) {
+        const cs = consClientes(c);
+        if (!cs.length) return "";
+        return `<div class="conCliT">Clientes</div>` + cs.map((x, i) => consLinhaCli(c, i, x, false)).join("");
+      }
+      // busca por cliente: uma linha por lista em que ele pediu
+      function consBuscaCli(lista, busca) {
+        const out = [];
+        for (const c of lista)
+          consClientes(c).forEach((x, i) => {
+            if (sem(x.c.nome).includes(busca)) out.push(consLinhaCli(c, i, x, true));
+          });
+        return out.length ? `<div class="conBusca"><div class="conCliT">Pedidos de cliente</div>${out.join("")}</div>` : "";
+      }
+      function consPdf(id, i) {
+        const c = CONS.find((x) => x.id === +id),
+          x = c && consClientes(c)[+i];
+        if (x) pdfCliente(x.c, x.conta, "lista de " + consDia(c));
+      }
+
       function toast(m) {
         const t = $("toast");
         t.textContent = m;
@@ -8070,6 +8170,7 @@
         renderCli(cl);
         renderPendAnt();
         estoqueJuntarDepois();
+        cpdPodar();
         abasArrumar();
         finAgendar();
         if ($("app").dataset.t === "fin" || $("app").dataset.d === "fin") renderFin();
@@ -8813,7 +8914,7 @@
             // vai para a lista de compra: escolhe o fornecedor e fecha (ao conferir, o negativo zera)
             const ja = CPD.find((x) => sem(x.p) + "|" + x.u === k);
             if (ja) ja.q = r2(Math.max(ja.q, falta)), (ja.sel = true);
-            else CPD.push({ p: n, u, q: falta, rec: null, sel: true });
+            else CPD.push({ p: n, u, q: falta, rec: null, sel: true, manual: true });
             renderCpd();
             aba("buy");
             const sg = document.querySelector('#cpSeg [data-v="reg"]');
@@ -9238,7 +9339,8 @@
           return;
         }
         $("conL").innerHTML = lista.length
-          ? lista.slice(0, LIM.con)
+          ? (busca ? consBuscaCli(lista, busca) : "") +
+            lista.slice(0, LIM.con)
               .map((c) => {
                 const fl = c.rows.filter((r) => r.falt > 0).length,
                   dt = new Date(c.t).toLocaleString("pt-BR", {
@@ -9255,15 +9357,34 @@
                         `<div class="ri"><span class="pn">${esc(r.n)}</span><span class="rq">pedido <b>${fmt(r.pedido)}</b> ${AB[r.u]} · estoque era ${fmt(r.antes)}${r.falt > 0 ? ` · <span class="wn">faltou ${fmt(r.falt)}</span>` : ""}</span></div>`,
                     )
                     .join("") +
+                  `<div class="conClis"></div>` +
                   `<div class="bar2"><button data-a="reab">Reabrir</button><button data-a="cp">Copiar</button>${podeFinEd() ? '<button data-a="del">Apagar</button>' : ""}</div></details>`
                 );
               })
               .join("") + mais("con", lista.length)
           : '<p class="vazio">Nenhuma lista consolidada ainda. Ao tocar em Fechar lista (etapa 5), a lista vem para cá.</p>';
       }
+      $("conL").addEventListener(
+        "toggle",
+        (e) => {
+          const d = e.target;
+          if (!d.matches || !d.matches("details.cd") || !d.open) return;
+          const box = d.querySelector(".conClis"),
+            c = CONS.find((x) => x.id === +d.dataset.id);
+          if (box && c && !box.dataset.ok) {
+            box.innerHTML = consClientesHtml(c);
+            box.dataset.ok = "1";
+          }
+        },
+        true,
+      );
       $("conL").onclick = (e) => {
         const b = e.target.closest("button[data-a]");
         if (!b) return;
+        if (b.dataset.a === "pdfc") {
+          consPdf(b.dataset.id, b.dataset.i);
+          return;
+        }
         const c = CONS.find((x) => x.id === +b.closest("details").dataset.id);
         if (!c) return;
         if (b.dataset.a === "reab") reabrir(c);
@@ -9862,7 +9983,8 @@
       let CPD = (() => {
         // itens da compra que está sendo montada (guardados só neste celular)
         try {
-          const x = JSON.parse(disco.get("ceasa-compra-montando") || "[]");
+          disco.del("ceasa-compra-montando"); // versão antiga (sem saber de qual lista era cada item): descarta
+          const x = JSON.parse(disco.get("ceasa-compra-montando-2") || "[]");
           return Array.isArray(x) ? x : [];
         } catch (e) {
           return [];
@@ -9870,8 +9992,10 @@
       })();
       const cpdGuardar = () => {
         try {
-          if (CPD.length) disco.set("ceasa-compra-montando", JSON.stringify(CPD));
-          else disco.del("ceasa-compra-montando");
+          const lid = lget(K.lid) || "";
+          for (const x of CPD) if (x.lid === undefined) x.lid = lid; // cada item sabe de qual lista é
+          if (CPD.length) disco.set("ceasa-compra-montando-2", JSON.stringify(CPD));
+          else disco.del("ceasa-compra-montando-2");
         } catch (e) {}
       };
       $("cpU").innerHTML = Object.keys(AB)
@@ -9908,6 +10032,21 @@
           "Fechar este fornecedor" + (n ? " (" + n + ")" : "") + (tf ? " · " + brl(tf) : "");
         $("cpTodos").textContent =
           CPD.length && n === CPD.length ? "Desmarcar todos" : "Marcar todos";
+      }
+      // tira da lista de compra: itens de listas anteriores e produtos que já não faltam
+      // (itens postos na mão em "Adicionar item" ficam até o ✕ ou até fechar com o fornecedor)
+      function cpdPodar() {
+        if (typeof Nuvem !== "undefined" && !Nuvem.usuario) return; // ainda carregando: não mexe
+        const lid = lget(K.lid) || "",
+          antes = CPD.length;
+        CPD = CPD.filter((x) => {
+          if (x.lid !== undefined && x.lid !== lid) return false; // de outra lista
+          if (x.manual) return true;
+          const ck = chaveCompra({ produto: x.p, un: x.u }).k,
+            r = ultima && ultima.rows.find((y) => sem(y.p) + "|" + y.un === ck);
+          return !!(r && liq(r).f > 0);
+        });
+        if (CPD.length !== antes) renderCpd();
       }
       function renderCpd() {
         fillFl();
@@ -10039,6 +10178,7 @@ Ele continua em "Falta comprar".`)) return;
           q,
           rec: null,
           sel: true,
+          manual: true, // posto na mão: não sai sozinho
         });
         $("cpQ").value = "";
         $("cpP").value = "";
@@ -10141,6 +10281,7 @@ Ele continua em "Falta comprar".`)) return;
             u0: x.u,
             rec: null,
             sel: false,
+            manual: x.manual,
             ja: `faltam ${fmt(r2(x.alvo - x.q))} (já comprou ${fmt(x.q)} de ${cap(f)})`,
           }));
         CPD = CPD.filter((x) => !x.sel).concat(resto);
