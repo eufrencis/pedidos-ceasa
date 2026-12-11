@@ -2277,6 +2277,51 @@
         min-height: 32px;
         padding: 2px 6px;
       }
+      /* caminho do produto */
+      #buy .br .pn {
+        cursor: pointer;
+      }
+      #buy .br .pn:hover {
+        text-decoration: underline;
+      }
+      #camDlg {
+        width: min(600px, 96vw);
+        max-height: 90vh;
+        overflow-y: auto;
+      }
+      .camL {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        width: 100%;
+        text-align: left;
+        padding: 8px 4px;
+        border: 0;
+        border-top: 1px solid var(--line);
+        border-radius: 0;
+        background: none;
+        color: var(--ink);
+        font: inherit;
+        min-height: 0;
+      }
+      .camL > span:last-child {
+        text-align: right;
+        max-width: 45%;
+        font-size: 13.5px;
+      }
+      button.camL {
+        cursor: pointer;
+      }
+      button.camL:hover {
+        background: var(--acs);
+      }
+      #camDlg .neg {
+        color: var(--erri);
+      }
+      .cli.camAch {
+        outline: 2px solid var(--ac);
+        outline-offset: 2px;
+      }
 </style>
   </head>
   <body>
@@ -7186,6 +7231,141 @@
         }
         return depois;
       }
+
+      // =====================================================================
+      // Caminho do produto (toque no nome em "Total dos pedidos")
+      //   quem pediu (e se já recebeu), entregas pendentes de listas fechadas,
+      //   de quem foi comprado nesta lista e o estoque agora
+      // =====================================================================
+      // chave da linha da lista de compra para um item de pedido (mesma conta do lista())
+      function chaveCompra(it) {
+        const b = baseTab(it.produto),
+          tab = rend(it.produto) && (it.un === b || it.un === bigU(it.produto));
+        return { k: sem(it.produto) + "|" + (tab ? b : it.un), fator: tab && it.un === bigU(it.produto) ? rend(it.produto) : 1 };
+      }
+      const hm = (t) => new Date(t).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+      function caminhoDados(k) {
+        const pedidos = [];
+        for (const c of (ultimaCl || new Map()).values()) {
+          const st = estadoCli(c),
+            por = new Map(); // um item do pedido pode ter várias linhas: soma por item
+          for (const it0 of c.itens)
+            for (const it of expandirItem(it0)) {
+              const ck = chaveCompra(it);
+              if (ck.k !== k) continue;
+              const pk = puK(it0),
+                x = por.get(pk) || { it: it0, base: 0, combo: it !== it0 };
+              x.base = r2(x.base + it.qtd * ck.fator);
+              por.set(pk, x);
+            }
+          for (const [pk, x] of por) {
+            const e = st.it.get(pk) || {},
+              sit =
+                e.falta > 0
+                  ? e.e > 0
+                    ? `entregou ${fmt(e.e)} de ${fmt(e.tot)}, falta ${fmt(e.falta)}`
+                    : "falta entregar"
+                  : e.nao > 0 && !(e.e > 0)
+                    ? "não entregue"
+                    : e.e > 0
+                      ? "entregue" + (e.em ? " " + hm(e.em) : "")
+                      : "";
+            pedidos.push({ cli: c.nome, conf: confirmado(c.nome), txt: `${fmt(e.tot || x.it.qtd)} ${AB[x.it.un] || x.it.un}${x.combo ? " " + x.it.produto : ""}`, base: x.base, sit, falta: e.falta > 0 });
+          }
+        }
+        pedidos.sort((a, b) => b.falta - a.falta || a.cli.localeCompare(b.cli, "pt-BR"));
+        // entregas pendentes de listas fechadas
+        const pend = [];
+        for (const p of Object.values(pendLer()))
+          for (const x of Object.values(p.it || {})) for (const y of x.mv || []) if (y.k === k) pend.push({ cli: p.cli, dl: p.dl, base: y.q, txt: `${fmt(x.q)} ${AB[x.u] || x.u}` });
+        // compras desta lista
+        const dl = dataLista(),
+          ult = CONS.length ? CONS[0].t || CONS[0].id : 0,
+          pc = podePC() ? pcLer() : {},
+          compras = [];
+        for (const c of COMP) {
+          if (!(c.dl ? c.dl === dl : (c.t || c.id) > ult)) continue;
+          for (const x of c.its || []) {
+            const ck = chaveCompra({ produto: x.p, un: x.u });
+            if (ck.k !== k) continue;
+            const pr = (pc[c.id] || {})[pcK(x.p, x.u)];
+            compras.push({
+              f: cap(c.f || "A informar"),
+              txt: `${fmt(x.q)} ${AB[x.u] || x.u}`,
+              sit: c.st === "ag" ? "esperando conferência" : x.rec != null && x.rec !== x.q ? `conferida, chegou ${fmt(x.rec)}` : "conferida",
+              t: c.t || c.id,
+              pr: pr === undefined ? null : pr,
+              u: AB[x.u] || x.u,
+            });
+          }
+        }
+        const e = get(ES, k);
+        return { pedidos, pend, compras, est: e ? e.q : 0 };
+      }
+      function abrirCaminho(k, nome, u) {
+        let d = $("camDlg");
+        if (!d) {
+          d = document.createElement("dialog");
+          d.id = "camDlg";
+          document.body.appendChild(d);
+          d.addEventListener("click", (ev) => {
+            if (ev.target.closest("#camFecha")) return d.close();
+            const b = ev.target.closest("button[data-cli]");
+            if (!b) return;
+            d.close();
+            irParaCliente(b.dataset.cli);
+          });
+        }
+        const D = caminhoDados(k),
+          un = AB[u] || u,
+          totPed = r2(D.pedidos.reduce((s0, x) => s0 + x.base, 0));
+        let h =
+          `<div class="hd" style="margin-bottom:4px"><h2 style="margin:0;font-size:18px">${esc(cap(nome))}</h2><button type="button" id="camFecha">Fechar</button></div>` +
+          `<p class="mut" style="margin:0 0 8px">Lista do dia ${diaTxt(dataLista())}, ${fmt(totPed)} ${un} pedidos</p>`;
+        h += `<h3 class="sub">Quem pediu</h3>`;
+        h += D.pedidos.length
+          ? D.pedidos
+              .map(
+                (x) =>
+                  `<button type="button" class="camL" data-cli="${esc(x.cli)}"><span><b>${esc(x.cli)}</b>${x.conf ? "" : ' <small class="mut">(aguardando confirmação)</small>'}<small class="mut"> ${esc(x.txt)}${x.base && x.txt.indexOf(un) < 0 ? ` (${fmt(x.base)} ${un})` : ""}</small></span><span class="${x.falta ? "neg" : "mut"}">${esc(x.sit)}</span></button>`,
+              )
+              .join("")
+          : '<p class="mut">Ninguém pediu esse produto nesta lista.</p>';
+        if (D.pend.length)
+          h +=
+            `<h3 class="sub">Entregas pendentes de listas fechadas</h3>` +
+            D.pend.map((x) => `<div class="camL"><span><b>${esc(x.cli)}</b><small class="mut"> ${esc(x.txt)}, lista de ${diaTxt(x.dl)}</small></span><span class="neg">falta entregar</span></div>`).join("");
+        h += `<h3 class="sub">De onde veio (compras desta lista)</h3>`;
+        h += D.compras.length
+          ? D.compras
+              .map(
+                (x) =>
+                  `<div class="camL"><span><b>${esc(x.f)}</b><small class="mut"> ${esc(x.txt)}, ${hm(x.t)}${x.pr !== null ? `, ${brl(x.pr)}/${esc(x.u)}` : ""}</small></span><span class="mut">${esc(x.sit)}</span></div>`,
+              )
+              .join("")
+          : '<p class="mut">Nenhuma compra desse produto nesta lista.</p>';
+        h += `<p style="margin:12px 0 0">Estoque agora: <b>${fmt(D.est)} ${un}</b></p>`;
+        d.innerHTML = h;
+        if (!d.open) d.showModal();
+      }
+      // leva até o cartão do cliente no passo 5
+      function irParaCliente(nome) {
+        aba("cli");
+        setTimeout(() => {
+          const card = [...document.querySelectorAll("#cli .cli[data-c]")].find((x) => (x.querySelector("h3") || {}).textContent === nome);
+          if (card) {
+            card.scrollIntoView({ block: "center", behavior: "smooth" });
+            card.classList.add("camAch");
+            setTimeout(() => card.classList.remove("camAch"), 1600);
+          }
+        }, 80);
+      }
+      $("buy").addEventListener("click", (e) => {
+        const pn = e.target.closest(".br .pn");
+        if (!pn) return;
+        const r = pn.closest(".br");
+        abrirCaminho(r.dataset.k, r.dataset.n, r.dataset.u);
+      });
 
       function toast(m) {
         const t = $("toast");
