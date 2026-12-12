@@ -2717,6 +2717,37 @@
         margin-top: 8px;
         font-size: 12.5px;
       }
+      .cfOkN {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .cfOkN .lnk {
+        flex: none;
+      }
+      .cfPend {
+        margin: -4px 0 10px;
+        padding: 10px 12px;
+        border: 1px dashed var(--line);
+        border-radius: 10px;
+      }
+      .cfPendT {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--mut);
+        margin-bottom: 4px;
+      }
+      .cfPend .cfDv {
+        border: 0;
+        padding: 4px 0;
+        margin: 0;
+      }
+      .esRen {
+        margin-left: auto;
+        font-size: 13px;
+        padding: 4px 6px;
+      }
 </style>
   </head>
   <body>
@@ -5778,9 +5809,13 @@
         if (alvo)
           return (
             `<div class="cf ok" data-k="${k}" data-msg="${msg}"><div class="cfTop"><span class="mut">Na mensagem: ${escrito}</span><span class="selo hoje">confirmado</span></div>` +
-            `<b>${esc(alvo)}</b><div class="mut cfIt">${esc(resumoItens(c))}</div>` +
-            novoExtras(c) +
-            `<button data-a="trocar" class="lnk">Trocar</button></div>`
+            `<div class="cfOkN"><b>${esc(alvo)}</b><button data-a="trocar" class="lnk">Trocar cliente</button></div>` +
+            `<div class="mut cfIt">${esc(resumoItens(c))}</div></div>` +
+            // o que ainda falta conferir deste pedido vem num cartão à parte (sem o verde de "feito")
+            (() => {
+              const x = novoExtras(c);
+              return x ? `<div class="cfPend"><div class="cfPendT">Falta conferir</div>${x}</div>` : "";
+            })()
           );
         const sug = cliPorNome(c.nome) || cliMesmo(c.nome); // mesmo nome, até com espaço diferente
         if (sug)
@@ -5820,7 +5855,7 @@
         const n = cls.filter((c) => confNovo.has(cliK(c))).length,
           falta = cls.length - n;
         $("confCli").innerHTML = cls.length
-          ? `<p class="cfRes">Confirme os clientes (${n} de ${cls.length} confirmado${n === 1 ? "" : "s"})</p>` +
+          ? `<p class="cfRes">Confirme os clientes (${n} de ${cls.length} confirmado${n === 1 ? "" : "s"})${confDuvs.length ? ` · ${confDuvs.length === 1 ? "1 linha" : confDuvs.length + " linhas"} para conferir` : ""}</p>` +
             cls.map((c) => cartaoConf(c, confNovo.get(cliK(c)) || "")).join("")
           : "";
         $("salvar").textContent = falta ? `Salvar pedido (falta confirmar ${falta})` : "Salvar pedido";
@@ -5901,7 +5936,7 @@
         render();
         // confirmar só confirma o cliente: o pedido continua na caixa (dá para terminar de escrever)
         // e entra na lista quando tocarem em "Salvar pedido"; a tela não se mexe
-        if (!naLista && $("novo").value.trim() && !faltaConfirmar()) toast("Cliente confirmado. Toque em Salvar pedido quando terminar");
+        if (!naLista && $("novo").value.trim() && !faltaConfirmar()) toast(confDuvs.length ? "Cliente confirmado. Falta conferir a linha embaixo" : "Cliente confirmado. Toque em Salvar pedido quando terminar");
       }
       $("confCli").addEventListener("click", (e) => acaoConf(e, false));
       $("confCli").addEventListener("change", (e) => acaoConf(e, false));
@@ -6821,11 +6856,13 @@
       // as medidas cadastradas, para venda e compra do mesmo produto se encontrarem
       function finChaveBase(k) {
         const i = k.lastIndexOf("|"),
-          n = k.slice(0, i),
+          n0 = k.slice(0, i),
+          ap = typeof APE !== "undefined" && APE[sem(n0)], // produto renomeado: o nome velho é apelido do novo
+          n = ap && ap.p ? ap.p : n0,
           u = k.slice(i + 1);
         try {
           const c = chaveCompra({ produto: n, un: u });
-          return { k: c.k, u: c.k.slice(c.k.lastIndexOf("|") + 1), f: c.fator || 1 };
+          return { k: c.k, u: c.k.slice(c.k.lastIndexOf("|") + 1), f: c.fator || 1, n: ap && ap.p ? ap.p : "" };
         } catch (e) {
           return { k, u, f: 1 };
         }
@@ -6835,7 +6872,7 @@
         const out = {};
         for (const [k, o] of Object.entries(m)) {
           const b = finChaveBase(k),
-            x = out[b.k] || (out[b.k] = { n: o.n, u: b.u, q: 0, v: 0, qs: 0 });
+            x = out[b.k] || (out[b.k] = { n: b.n || o.n, u: b.u, q: 0, v: 0, qs: 0 });
           x.q = rr(x.q + (o.q || 0) * b.f);
           x.v = rr(x.v + (o.v || 0));
           x.qs = rr(x.qs + (o.qs || 0) * b.f);
@@ -8821,6 +8858,88 @@
         );
       }
 
+      // =====================================================================
+      // Renomear produto (Estoque): "jilo" -> "jilo verde" sem perder nada
+      //   leva junto: estoque (juntando se o nome novo já existe), histórico, medida (caixa/bandeja),
+      //   unidade padrão, preços de venda do dia e lembrados, último preço de compra,
+      //   lista de compra e compras esperando conferência; e cria o apelido "jilo" -> "jilo verde"
+      //   para os próximos pedidos (e a lista atual) já entrarem com o nome novo.
+      //   O Financeiro soma o histórico no nome novo pelo apelido.
+      // =====================================================================
+      // troca a chave "produto|unidade" de um mapa (sem apagar o que já existe no nome novo)
+      function renomearChaves(o, de, para) {
+        if (!o || typeof o !== "object") return false;
+        let mudou = false;
+        for (const k of Object.keys(o)) {
+          const i = k.lastIndexOf("|");
+          if (i < 0 || sem(k.slice(0, i)).trim() !== de) continue;
+          const k2 = sem(para).trim() + "|" + k.slice(i + 1);
+          if (!Object.hasOwn(o, k2)) o[k2] = o[k];
+          delete o[k];
+          mudou = true;
+        }
+        return mudou;
+      }
+      function renomearProduto(deNome, para) {
+        const de = sem(deNome).trim(),
+          pk = sem(para).trim();
+        if (!de || !pk || de === pk) return false;
+        const g = Date.now();
+        // estoque: cada unidade vai para o nome novo (soma se já tiver)
+        for (const [k, e] of Object.entries(ES)) {
+          if (!e || sem(e.n).trim() !== de) continue;
+          const k2 = pk + "|" + e.u,
+            alvo = get(ES, k2);
+          if (alvo && k2 !== k) {
+            const antes = alvo.q;
+            alvo.q = r2(antes + e.q);
+            mov(g, "conv", alvo, r2(alvo.q - antes), `${cap(deNome)} juntado com ${cap(para)}`);
+          } else ES[k2] = { ...e, n: para };
+          if (k2 !== k) delete ES[k];
+        }
+        // histórico de movimentos
+        for (const m of MV)
+          if (sem(m.n || "").trim() === de) {
+            m.n = para;
+            m.k = pk + "|" + m.u;
+          }
+        // medida (caixa/bandeja...) e unidade padrão
+        if (CXU[de] && !CXU[pk]) CXU[pk] = { ...CXU[de], n: para };
+        if (Object.hasOwn(UNI, de) && !Object.hasOwn(UNI, pk)) UNI[pk] = { ...UNI[de], n: para };
+        // apelidos que apontavam para o nome velho passam a apontar para o novo; e o velho vira apelido
+        for (const a of Object.values(APE)) if (a && sem(a.p).trim() === de) a.p = para;
+        salvarApelido(deNome, para);
+        salvarMed();
+        // preços de venda (do dia e lembrados) e último preço de compra
+        const pd = pdiaLer();
+        let mpd = false;
+        for (const c of Object.values(pd)) if (c && typeof c === "object") for (const v of Object.values(c)) if (renomearChaves(v, de, para)) mpd = true;
+        if (mpd) pdiaGravar(pd);
+        const pm = lj(K.pmem, {});
+        let mpm = false;
+        for (const v of Object.values(pm)) if (renomearChaves(v, de, para)) mpm = true;
+        if (mpm) lset(K.pmem, JSON.stringify(pm));
+        if (typeof K.pcm !== "undefined") {
+          const pc = lj(K.pcm, {});
+          if (renomearChaves(pc, de, para)) lset(K.pcm, JSON.stringify(pc));
+        }
+        // lista de compra e compras que ainda vão ser conferidas
+        for (const x of CPD) if (sem(x.p).trim() === de) x.p = para;
+        let mc = false;
+        for (const c of COMP)
+          if (c.st === "ag")
+            for (const x of c.its || [])
+              if (sem(x.p).trim() === de) {
+                x.p = para;
+                mc = true;
+              }
+        if (mc) salvarComp();
+        salvarEst();
+        renderCpd();
+        render();
+        return true;
+      }
+
       function toast(m) {
         const t = $("toast");
         t.textContent = m;
@@ -9173,6 +9292,13 @@
             toast("Esse pedido não tem itens. Escreva os itens embaixo do nome do cliente");
             return;
           }
+          if (
+            pn.duv.length &&
+            !confirm(
+              `${pn.duv.length === 1 ? "1 linha" : pn.duv.length + " linhas"} do pedido o app não entendeu: ${pn.duv.map((d) => "“" + d.linha + "”").join(", ")}.\n\nOK = salvar assim (fica nas dúvidas da lista)\nCancelar = conferir antes`,
+            )
+          )
+            return;
         }
         aplicarConfirmacoes();
         if (!adicionar($("novo").value)) {
@@ -9885,7 +10011,7 @@
                   q = en ? en.q : 0,
                   r = tabR(x.n, x.u);
                 return (
-                  `<div class="er" data-k="${esc(k)}" data-n="${esc(x.n)}" data-u="${x.u}"><div class="e1"><span class="pn">${esc(x.n)}</span><span class="mut">${AB[x.u]}</span><span class="ev${q < 0 ? " neg" : ""}">${fmt(q)}${r ? ` <small class="mut">(${fmt(r2(q / r))} ${bigAB(x.n)})</small>` : ""}${q < 0 ? ' <small class="negT">falta lançar compra</small>' : ""}</span>${en ? '<button class="xx" data-a="x" aria-label="Remover do estoque">✕</button>' : ""}</div>` +
+                  `<div class="er" data-k="${esc(k)}" data-n="${esc(x.n)}" data-u="${x.u}"><div class="e1"><span class="pn">${esc(x.n)}</span><span class="mut">${AB[x.u]}</span><span class="ev${q < 0 ? " neg" : ""}">${fmt(q)}${r ? ` <small class="mut">(${fmt(r2(q / r))} ${bigAB(x.n)})</small>` : ""}${q < 0 ? ' <small class="negT">falta lançar compra</small>' : ""}</span>${en ? `<button class="lnk esRen" data-a="ren" aria-label="Renomear ${esc(x.n)}">Renomear</button><button class="xx" data-a="x" aria-label="Remover do estoque">✕</button>` : ""}</div>` +
                   `<div class="ea"><input inputmode="decimal" placeholder="qtd (2, 1/2, 3cx)" aria-label="Quantidade de ${esc(x.n)}"><button data-a="in">+ Compra</button><button data-a="perda">− Perda</button><button data-a="cont">Contei</button></div>` +
                   (semConv.has(sem(x.n)) ? `<div class="mut esAv">Estoque em ${semConv.get(sem(x.n)).map((u) => AB[u] || u).join(" e ")}. Cadastre a conversão em Medidas para juntar numa linha só.</div>` : "") +
                   `</div>`
@@ -9971,6 +10097,16 @@
           a = b.dataset.a,
           n = box.dataset.n,
           u = box.dataset.u;
+        if (a === "ren") {
+          if (!pode("editar", "estoque")) return toast("Você não tem permissão para mexer no estoque");
+          const novo = (prompt(`Novo nome para "${n}":\n(o estoque, a medida, os preços e o histórico vão junto)`, n) || "").trim().replace(/\s+/g, " ");
+          if (!novo || sem(novo).trim() === sem(n).trim()) return;
+          const ja = Object.values(ES).some((x) => x && sem(x.n).trim() === sem(novo).trim());
+          if (ja && !confirm(`Já existe "${novo}" no estoque.\n\nJuntar os dois? As quantidades somam e fica só "${novo}".`)) return;
+          renomearProduto(n, novo);
+          toast(`${cap(n)} agora é ${cap(novo)}. Pedidos escritos "${n}" já entram como ${novo}`);
+          return;
+        }
         if (a === "x") {
           if (confirm('Tirar "' + n + '" do estoque? O histórico fica.')) {
             delete ES[k];
