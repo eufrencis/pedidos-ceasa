@@ -5778,11 +5778,20 @@
       // linhas do Novo pedido que o app não entendeu (ex.: "jade - leiliane 55", que era outro cliente):
       // aparecem dentro do cartão do cliente, com "É outro cliente" para escolher qual é
       let confDuvs = [];
+      // no passo 1 só entram as linhas que podem ser OUTRO CLIENTE (não começam com quantidade, ou a IA
+      // acha que é cliente). Dúvida de produto (unidade, nome) fica para os passos 2 e 3, depois de salvar.
+      function novoDuvsCliente() {
+        const L = linhas($("novo").value);
+        return confDuvs.filter((d) => {
+          const orig = sepLimpo(String(L[d.idx] || "").replace(/\u200e/g, "").replace(/\*/g, "").trim()) || d.linha;
+          return !/^\d/.test(orig) || (typeof iaLinhaCliente === "function" && iaLinhaCliente(orig));
+        });
+      }
       const confEscolha = new Set(); // linhas em que tocaram "É outro cliente" (mostra a escolha)
       function novoExtras(c) {
         const L = linhas($("novo").value);
         let h = "";
-        for (const d of confDuvs) {
+        for (const d of novoDuvsCliente()) {
           if (sem(d.cliente || "").trim() !== sem(c.nome).trim()) continue;
           const orig = sepLimpo(String(L[d.idx] || "").replace(/\u200e/g, "").replace(/\*/g, "").trim()) || d.linha,
             ia = typeof iaLinhaCliente === "function" && iaLinhaCliente(orig);
@@ -5802,11 +5811,11 @@
           } else h += `<div class="cfDvB"><button data-nesc="${d.idx}">É outro cliente</button></div>`;
           h += `</div>`;
         }
-        return h + (typeof novoNomesHtml === "function" ? novoNomesHtml(c) : "") + (typeof iaNovoProdutos === "function" ? iaNovoProdutos(c) : "");
+        return h; // produto (nome, unidade, sugestão da IA) se confere nos passos 2 e 3
       }
       // antes de confirmar o cliente: só um aviso curto (uma coisa por vez)
       function novoExtrasDepois(c) {
-        const n = confDuvs.filter((d) => sem(d.cliente || "").trim() === sem(c.nome).trim()).length + (typeof novoNomesHtml === "function" ? (novoNomesHtml(c).match(/class="cfDv"/g) || []).length : 0);
+        const n = novoDuvsCliente().filter((d) => sem(d.cliente || "").trim() === sem(c.nome).trim()).length;
         return n ? `<div class="mut cfDepois">Depois de escolher este cliente, falta conferir ${n === 1 ? "1 item" : n + " itens"}.</div>` : "";
       }
       // a linha passa a ser o cabeçalho do cliente escolhido (e o pedido se divide em dois clientes)
@@ -5932,7 +5941,10 @@
         const n = cls.filter((c) => confNovo.has(cliK(c))).length,
           falta = cls.length - n;
         $("confCli").innerHTML = cls.length
-          ? `<p class="cfRes">Confirme os clientes (${n} de ${cls.length} confirmado${n === 1 ? "" : "s"})${confDuvs.length ? ` · ${confDuvs.length === 1 ? "1 linha" : confDuvs.length + " linhas"} para conferir` : ""}</p>` +
+          ? `<p class="cfRes">Confirme os clientes (${n} de ${cls.length} confirmado${n === 1 ? "" : "s"})${(() => {
+              const n2 = novoDuvsCliente().length;
+              return n2 ? ` · ${n2 === 1 ? "1 linha" : n2 + " linhas"} para conferir` : "";
+            })()}</p>` +
             cls.map((c) => cartaoConf(c, confNovo.get(cliK(c)) || "")).join("")
           : "";
         $("salvar").textContent = falta ? `Salvar pedido (falta confirmar ${falta})` : "Salvar pedido";
@@ -6013,7 +6025,7 @@
         render();
         // confirmar só confirma o cliente: o pedido continua na caixa (dá para terminar de escrever)
         // e entra na lista quando tocarem em "Salvar pedido"; a tela não se mexe
-        if (!naLista && $("novo").value.trim() && !faltaConfirmar()) toast(confDuvs.length ? "Cliente confirmado. Falta conferir a linha embaixo" : "Cliente confirmado. Toque em Salvar pedido quando terminar");
+        if (!naLista && $("novo").value.trim() && !faltaConfirmar()) toast(novoDuvsCliente().length ? "Cliente confirmado. Falta conferir a linha embaixo" : "Cliente confirmado. Toque em Salvar pedido quando terminar");
       }
       $("confCli").addEventListener("click", (e) => acaoConf(e, false));
       $("confCli").addEventListener("change", (e) => acaoConf(e, false));
@@ -6210,6 +6222,11 @@
           for (const it of c.itens) {
             const k = sem(it.produto).trim();
             if (!k || cat.has(k) || doSistema.has(k)) continue;
+            // o estoque já resolve ("qual abóbora é?", "cenora parece cenoura"): não vai para a IA
+            if (typeof conferirNome === "function") {
+              const r = conferirNome(k);
+              if (r && (r.gen.length || r.tip)) continue;
+            }
             const id = "p|" + k;
             // produto que só aparece no Novo pedido (ainda não salvo na lista)
             const naLista = !!ultimaCl && [...ultimaCl.values()].some((y) => y.itens.some((z) => sem(z.produto).trim() === k));
@@ -6291,14 +6308,35 @@
         }
       }
 
-      // quadro "Sugestões da IA" (etapas 1 e 2, junto das dúvidas)
+      // sugestão da IA dentro da própria pergunta de produto (passos 2 e 3):
+      // "A IA acha que é pepino rubi [Usar pepino rubi]"; o que aparece aqui não se repete no quadro da IA
+      const iaMostrados = new Set();
+      function iaDicaProd(prod) {
+        if (!prod) return "";
+        const g = iaLer(),
+          k = sem(prod).trim();
+        for (const x of iaCands) {
+          const s2 = g[x.id];
+          if (x.novo || !s2 || s2.rej || s2.feito || s2.tipo !== "produto" || !x.prod) continue;
+          if (sem(x.prod).trim() !== k || sem(s2.produto).trim() === k) continue;
+          iaMostrados.add(x.id);
+          return (
+            `<br><span class="mut">A IA acha que é <b>${esc(s2.produto)}</b>.</span>` +
+            (ehDono()
+              ? ` <button class="chip" data-ia="aqui" data-id="${esc(x.id)}">Usar ${esc(s2.produto)}</button><button class="chip" data-ia="ape" data-id="${esc(x.id)}">Usar e lembrar</button>`
+              : ` <span class="mut">(o dono confirma)</span>`)
+          );
+        }
+        return "";
+      }
+      // quadro "Sugestões da IA" (o que não coube numa pergunta: ex. linha que parece nome de cliente)
       function iaHtml() {
         const g = iaLer(),
           dono = ehDono(),
           itens = [];
         for (const x of iaCands) {
           const s = g[x.id];
-          if (!s || s.rej || s.feito || x.novo) continue; // o do Novo pedido aparece no cartão dele
+          if (!s || s.rej || s.feito || x.novo || iaMostrados.has(x.id)) continue; // já aparece numa pergunta (ou no cartão do Novo pedido)
           const quem = x.cli ? `<b>${esc(x.cli)}</b>: ` : "";
           if (s.tipo === "produto" && x.prod && sem(x.prod).trim() !== sem(s.produto).trim())
             itens.push(
@@ -9290,11 +9328,13 @@
                       // nome de cliente que o app leu como item ("Jade - LEILIANE ... FINAL 39"): cadastra e vira cliente
                       `<button class="chip cliB" data-cli="${d.idx}">É nome de cliente</button>`
                     : "") +
+                  iaDicaProd(d.produto) +
                   "</p>",
               )
               .join("") +
             "</div>";
-        h += iaHtml();
+        iaMostrados.clear();
+        h += "<!--IAHTML-->";
         if (L.pend.length) {
           const GS = ["caixa", "kg", "saco"],
             BS = ["bandeja", "unidade", "kg", "saco"],
@@ -9367,10 +9407,10 @@
                   ph +=
                     `<p><b>${esc(c.nome)}</b>: "${esc(it.lin || it.produto)}" — qual ${esc(g.n)} é?<br>` +
                     g.ops.map((o) => `<button class="chip" data-gl="${esc(corKey(c.nome, it.lin || ""))}" data-gp="${esc(o)}">${esc(o)}</button>`).join("") +
-                    `<button class="chip" data-gout="${esc(g.n)}" data-gops="${esc(JSON.stringify(g.ops))}">É outro</button></p>`;
+                    `<button class="chip" data-gout="${esc(g.n)}" data-gops="${esc(JSON.stringify(g.ops))}">É outro</button>${iaDicaProd(g.n)}</p>`;
           // erro de digitação ("cenora" e "cenoura"): corrigir só hoje ou corrigir e lembrar (apelido)
           for (const [x, y] of tip)
-            ph += `<p>“${esc(x)}” parece ser “${esc(y)}”.<br><button class="chip" data-tc="${esc(x)}" data-tp="${esc(y)}">Corrigir</button><button class="chip" data-s="sim" data-ap="${esc(x)}" data-pr="${esc(y)}">Corrigir e lembrar</button><button class="chip" data-s="nao" data-ap="${esc(x)}" data-pr="${esc(y)}">São diferentes</button></p>`;
+            ph += `<p>“${esc(x)}” parece ser “${esc(y)}”.<br><button class="chip" data-tc="${esc(x)}" data-tp="${esc(y)}">Corrigir</button><button class="chip" data-s="sim" data-ap="${esc(x)}" data-pr="${esc(y)}">Corrigir e lembrar</button><button class="chip" data-s="nao" data-ap="${esc(x)}" data-pr="${esc(y)}">São diferentes</button>${iaDicaProd(x)}</p>`;
           if (ph) h += '<div class="box w"><h3>É o mesmo produto?</h3>' + ph + "</div>";
         }
         if (pEst.fora.length)
@@ -9379,10 +9419,11 @@
             pEst.fora
               .map(
                 (x) =>
-                  `<p>“${esc(x.p)}” (${esc(x.cli)}) não está no estoque. É produto novo?<br><button class="chip" data-pnovo="${esc(x.p)}">É produto novo</button><button class="chip" data-pcorr="${esc(x.p)}" data-pcli="${esc(x.cli)}">Corrigir</button></p>`,
+                  `<p>“${esc(x.p)}” (${esc(x.cli)}) não está no estoque. É produto novo?<br><button class="chip" data-pnovo="${esc(x.p)}">É produto novo</button><button class="chip" data-pcorr="${esc(x.p)}" data-pcli="${esc(x.cli)}">Corrigir</button>${iaDicaProd(x.p)}</p>`,
               )
               .join("") +
             "</div>";
+        h = h.replace("<!--IAHTML-->", iaHtml());
         $("pend").innerHTML = h;
         $("pend2").innerHTML = modoCli() === "precos" ? h : ""; // as mesmas dúvidas, na etapa 2
         const rl = L.rows.map((r) => ({ r, l: liq(r) })),
@@ -9531,10 +9572,11 @@
             toast("Esse pedido não tem itens. Escreva os itens embaixo do nome do cliente");
             return;
           }
+          const dc = novoDuvsCliente(); // só as linhas que podem ser outro cliente (as de produto vão para os passos 2 e 3)
           if (
-            pn.duv.length &&
+            dc.length &&
             !confirm(
-              `${pn.duv.length === 1 ? "1 linha" : pn.duv.length + " linhas"} do pedido o app não entendeu: ${pn.duv.map((d) => "“" + d.linha + "”").join(", ")}.\n\nOK = salvar assim (fica nas dúvidas da lista)\nCancelar = conferir antes`,
+              `${dc.length === 1 ? "1 linha" : dc.length + " linhas"} do pedido pode ser outro cliente: ${dc.map((d) => "“" + d.linha + "”").join(", ")}.\n\nOK = salvar assim (fica nas dúvidas da lista)\nCancelar = conferir antes`,
             )
           )
             return;
