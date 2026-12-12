@@ -2272,6 +2272,16 @@
       .fnMedBt button {
         padding: 8px 16px;
       }
+      .fnMedL {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .fnMedL button {
+        flex: none;
+        padding: 6px 12px;
+      }
       /* dia da lista, Fechar lista e entregas pendentes */
       #dlB {
         font-size: 12.5px;
@@ -2788,6 +2798,9 @@
       }
       .cmpVolta {
         margin-top: 6px;
+      }
+      #medVolta {
+        margin-left: 6px;
       }
 </style>
   </head>
@@ -7399,6 +7412,7 @@
             n: ps[0].n,
             vend: ps.filter((p) => p.vq > 0).map((p) => un(p.u)),
             comp: ps.filter((p) => p.cq > 0).map((p) => un(p.u)),
+            us: ps.map((p) => p.u), // unidades de verdade (para abrir Medidas já preenchido)
             vv: ps.reduce((t, p) => t + p.vv, 0),
           }))
           .sort((a2, b2) => b2.vv - a2.vv);
@@ -7411,10 +7425,10 @@
             semMedida
               .map(
                 (x) =>
-                  `<div class="fnL fnLs"><span>${esc(cap(x.n))} <small class="mut">${[x.comp.length ? "comprado em " + x.comp.join(" e ") : "", x.vend.length ? "vendido em " + x.vend.join(" e ") : ""].filter(Boolean).join(", ")}</small></span></div>`,
+                  `<div class="fnL fnLs fnMedL"><span>${esc(cap(x.n))} <small class="mut">${[x.comp.length ? "comprado em " + x.comp.join(" e ") : "", x.vend.length ? "vendido em " + x.vend.join(" e ") : ""].filter(Boolean).join(", ")}</small></span>` +
+                  `<button type="button" data-fmed="${esc(x.n)}" data-fu1="${esc(x.us[0] || "")}" data-fu2="${esc(x.us[1] || "")}">Cadastrar</button></div>`,
               )
-              .join("") +
-            `<div class="fnMedBt"><button type="button" id="finIrMed">Abrir Medidas</button></div>`;
+              .join("");
         if (semCusto.length)
           h +=
             `<h3 class="sub">Vendido sem compra no período</h3>` +
@@ -7482,8 +7496,9 @@
           if (typeof abrirPC === "function") abrirPC(pcb.dataset.fpc);
           return;
         }
-        if (e.target.closest("#finIrMed")) {
-          aba("med");
+        const fmed = e.target.closest("[data-fmed]");
+        if (fmed) {
+          abrirMedida(fmed.dataset.fmed, fmed.dataset.fu1, fmed.dataset.fu2, { aba: "fin" });
           return;
         }
         const desdeEl = e.target.closest("#finDesdeTirar");
@@ -10202,6 +10217,49 @@
         render();
       };
       // escolha da unidade: uma opção por unidade com medida; sem medida, apagada com "cadastrar medida"
+      // abre Medidas no quadro "Caixa (quanto cabe...)", já com o produto e as unidades;
+      // volta = de onde veio ("buy" ou "fin"), para o botão "Voltar"
+      let medVolta = null;
+      function abrirMedida(produto, u1, u2, volta) {
+        const grandes = ["caixa", "saco", "kg"],
+          ordem = ["caixa", "saco", "kg", "bandeja", "unidade"];
+        let g = u1,
+          b = u2;
+        if (ordem.indexOf(u2) >= 0 && ordem.indexOf(u2) < ordem.indexOf(u1)) (g = u2), (b = u1); // a maior fica à esquerda
+        if (!grandes.includes(g) && grandes.includes(b)) [g, b] = [b, g];
+        medVolta = volta || null;
+        aba("med");
+        $("cxP").value = produto;
+        if ([...$("cxG").options].some((o) => o.value === g)) $("cxG").value = g;
+        if ([...$("cxB").options].some((o) => o.value === b)) $("cxB").value = b;
+        $("cxN").value = "";
+        let v = $("medVolta");
+        if (!v) {
+          $("cxAdd").insertAdjacentHTML("afterend", '<button type="button" id="medVolta" hidden>Voltar</button>');
+          v = $("medVolta");
+          v.onclick = () => {
+            const o = medVolta;
+            medVolta = null;
+            v.hidden = true;
+            if (!o) return;
+            aba(o.aba);
+            if (o.aba === "buy") {
+              cmpAberto = o.k || "";
+              render();
+              setTimeout(() => {
+                const row = document.querySelector(`#buy .br[data-k="${CSS.escape(o.k || "")}"]`);
+                if (row) row.scrollIntoView({ block: "center" });
+              }, 60);
+            } else if (o.aba === "fin" && typeof renderFin === "function") renderFin();
+          };
+        }
+        v.hidden = !medVolta;
+        v.textContent = medVolta && medVolta.aba === "fin" ? "Voltar ao Financeiro" : "Voltar ao Comprar";
+        setTimeout(() => {
+          $("cxP").closest(".card").scrollIntoView({ block: "start", behavior: "smooth" });
+          $("cxN").focus();
+        }, 80);
+      }
       function cmpEscolhaHtml(r, l, atual) {
         const us = [...new Set([r.un, ...Object.keys((fatoresDe(r.p) || { F: {} }).F)])].filter((u) => AB[u]),
           faltam = ["bandeja", "kg", "caixa"].filter((u) => !us.includes(u));
@@ -10221,7 +10279,7 @@
               return `<button type="button" class="cmpOp${uAtual === u ? " on" : ""}" data-cmpu="${u}"><b>${fmt(c.q)} ${AB[u]}</b><small class="mut">${det}</small></button>`;
             })
             .join("") +
-          faltam.map((u) => `<button type="button" class="cmpOp off" data-cmpmed="1"><b>${AB[u]}</b><small class="mut">cadastrar medida</small></button>`).join("") +
+          faltam.map((u) => `<button type="button" class="cmpOp off" data-cmpmed="${u}"><b>${AB[u]}</b><small class="mut">cadastrar medida</small></button>`).join("") +
           `</div>${uAtual ? `<button type="button" class="lnk cmpVolta" data-cmpu="">Voltar ao automático</button>` : ""}</div>`
         );
       }
@@ -10232,9 +10290,10 @@
           render();
           return;
         }
-        if (e.target.closest("[data-cmpmed]")) {
-          cmpAberto = "";
-          aba("med");
+        const med = e.target.closest("[data-cmpmed]");
+        if (med) {
+          const row = med.closest(".br");
+          abrirMedida(row.dataset.n, med.dataset.cmpmed, row.dataset.u, { aba: "buy", k: row.dataset.k });
           return;
         }
         const op = e.target.closest("[data-cmpu]");
