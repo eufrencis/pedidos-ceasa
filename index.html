@@ -2214,6 +2214,58 @@
         opacity: 0.7;
         background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.18) 0 4px, transparent 4px 8px);
       }
+      .fnSemP {
+        margin: 10px 0;
+        padding: 8px 0;
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+        font-size: 13.5px;
+      }
+      .fnSemP p {
+        margin: 2px 0 6px;
+      }
+      .fnSemL {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 6px 0;
+      }
+      .fnSemL button {
+        padding: 6px 14px;
+        flex: none;
+      }
+      .fnLs {
+        cursor: default;
+      }
+      .fnDesde {
+        margin: 22px 0 6px;
+        padding-top: 12px;
+        border-top: 1px solid var(--line);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 10px;
+        font-size: 14px;
+      }
+      .fnDesde input {
+        min-width: 0;
+      }
+      .fnDesde p {
+        flex-basis: 100%;
+        margin: 0;
+        font-size: 12.5px;
+      }
+      /* números do quadro de cima: cabem inteiros no celular */
+      .fnK3 b {
+        white-space: nowrap;
+        overflow-wrap: normal;
+        font-size: clamp(13px, 3.9vw, 17px);
+      }
+      .fnK b {
+        white-space: nowrap;
+        overflow-wrap: normal;
+      }
       /* dia da lista, Fechar lista e entregas pendentes */
       #dlB {
         font-size: 12.5px;
@@ -2498,12 +2550,47 @@
         border-bottom: 1px dashed var(--line, #ccd);
       }
       .cfPar {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 6px;
-        margin: 6px 0 2px;
+        margin: 8px 0 10px;
         font-size: 13px;
+      }
+      .cfParL {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+        gap: 6px;
+        margin-top: 6px;
+      }
+      .cfParL button {
+        min-width: 0;
+        padding: 8px 10px;
+        text-align: left;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .cpAv {
+        margin-top: 6px;
+        font-size: 13px;
+        color: var(--txt, inherit);
+      }
+      .cpAv button {
+        margin-left: 6px;
+        padding: 4px 10px;
+      }
+      .cpSemP {
+        margin: 12px 0 4px;
+        padding-top: 10px;
+        border-top: 1px dashed var(--line);
+        font-size: 13px;
+      }
+      .cpSemL {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 6px 0;
+      }
+      .cpSemL button {
+        padding: 6px 14px;
       }
 </style>
   </head>
@@ -5501,7 +5588,8 @@
             // já tem cliente com nome parecido: mostra antes de cadastrar outro
             const par = cliParecidos(c.nome);
             return par.length
-              ? `<div class="cfPar"><span class="mut">Parecido com:</span> ${par.map((n) => `<button data-a="conf" data-nome="${esc(n)}" class="chip">${esc(n)}</button>`).join(" ")}</div>`
+              ? `<div class="cfPar"><div class="mut">Já tem cliente com nome parecido. Se for um destes, toque nele:</div>` +
+                `<div class="cfParL">${par.map((n) => `<button data-a="conf" data-nome="${esc(n)}">${esc(n)}</button>`).join("")}</div></div>`
               : "";
           })() +
           `<div class="cfAc"><button data-a="cad" class="pri">Cadastrar e confirmar</button>${sel}</div></div>`
@@ -5582,8 +5670,9 @@
           toast(`${alvo}: confirmado`);
         } else confNovo.set(k, alvo);
         render();
-        // confirmou o último cliente do pedido: já salva e o pedido desce para a lista
-        if (!naLista && $("novo").value.trim() && !faltaConfirmar()) $("salvar").click();
+        // confirmar só confirma o cliente: o pedido continua na caixa (dá para terminar de escrever)
+        // e entra na lista quando tocarem em "Salvar pedido"; a tela não se mexe
+        if (!naLista && $("novo").value.trim() && !faltaConfirmar()) toast("Cliente confirmado. Toque em Salvar pedido quando terminar");
       }
       $("confCli").addEventListener("click", (e) => acaoConf(e, false));
       $("confCli").addEventListener("change", (e) => acaoConf(e, false));
@@ -5797,8 +5886,29 @@
         iaParada = "", // sem_chave / credito / chave: parada até recarregar o app
         iaTimer = 0,
         iaCands = [];
+      // A dúvida da linha ("4 de rubi": unidade?) some quando escolhem a unidade, e a linha vira o
+      // produto "rubi". A sugestão que a IA já deu para a linha ("é pepino rubi") passa para o produto,
+      // para não sumir junto com a dúvida (e sem perguntar de novo à IA).
+      function iaHerdar(cands) {
+        const g = iaLer();
+        let mudou = false;
+        for (const x of cands) {
+          if (!x.id.startsWith("p|") || g[x.id]) continue;
+          const k = x.id.slice(2),
+            palavra = new RegExp("(^|\\s)" + k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(\\s|$)");
+          const ant = Object.entries(g).find(
+            ([id, s]) => id.startsWith("l|") && s.tipo === "produto" && !s.rej && !s.feito && (s.prod ? sem(s.prod).trim() === k : palavra.test(id.slice(2))),
+          );
+          if (ant) {
+            g[x.id] = { ...ant[1], t: x.t, prod: x.prod, em: Date.now() };
+            mudou = true;
+          }
+        }
+        if (mudou) iaGravar(g);
+      }
       function iaAgendar(cl, duv) {
         iaCands = iaCandidatos(cl, duv);
+        iaHerdar(iaCands);
         if (!ehDono() || iaParada || !Nuvem.sugerir) return;
         clearTimeout(iaTimer);
         iaTimer = setTimeout(iaPedir, 1500);
@@ -5827,7 +5937,7 @@
           }
           const g = iaLer(),
             em = Date.now();
-          for (const x of novos) g[x.id] = { ...((r.r && r.r[x.id]) || { tipo: "nao_sei" }), t: x.t, em };
+          for (const x of novos) g[x.id] = { ...((r.r && r.r[x.id]) || { tipo: "nao_sei" }), t: x.t, prod: x.prod || "", em };
           iaGravar(g);
           render();
         } catch (e) {
@@ -5870,7 +5980,7 @@
               ? '<p class="mut" style="color:inherit">Sugestões da IA pausadas: a chave da IA não está funcionando.</p>'
               : "";
         if (!itens.length && !aviso) return "";
-        return `<div class="box w ia"><h3>💡 Sugestões da IA${itens.length ? " (" + itens.length + ")" : ""}</h3>${aviso}${itens.join("")}</div>`;
+        return `<div class="box w ia"><h3>Sugestões da IA${itens.length ? " (" + itens.length + ")" : ""}</h3>${aviso}${itens.join("")}</div>`;
       }
 
       // dica da IA no cartão de "cliente novo" (Confirmar clientes)
@@ -5878,7 +5988,7 @@
         const s = iaLer()["c|" + nomeK(c.nome)];
         if (!s || s.rej || s.tipo !== "cadastrado" || !cliPorNome(s.cliente)) return "";
         return (
-          `<div class="cfIa">💡 Parece ser <b>${esc(s.cliente)}</b>` +
+          `<div class="cfIa">A IA acha que é <b>${esc(s.cliente)}</b>` +
           (ehDono()
             ? ` <button data-a="conf" data-nome="${esc(s.cliente)}">Sim, é esse</button>`
             : ` <span class="mut">(o dono confirma)</span>`) +
@@ -6442,13 +6552,58 @@
           return d;
         }
       };
+      // plural sem "(s)": pl(2, "compra") -> "2 compras"; pl(1, "item", "itens") -> "1 item"
+      const pl = (n, um, varios) => n + " " + (n === 1 ? um : varios || um + "s");
+      // "Contar a partir de": dia em que o Financeiro começa a contar (o que é de antes não entra nas contas)
+      K.finDesde = "pedidos-ceasa-financeiro-desde"; // mesma área do financeiro no servidor (só vocês dois)
+      const finDesde = () => {
+        const v = lget(K.finDesde);
+        return v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "";
+      };
+      // produto em outra unidade (compra em caixa, venda em bandeja): passa para a unidade base usando
+      // as medidas cadastradas, para venda e compra do mesmo produto se encontrarem
+      function finChaveBase(k) {
+        const i = k.lastIndexOf("|"),
+          n = k.slice(0, i),
+          u = k.slice(i + 1);
+        try {
+          const c = chaveCompra({ produto: n, un: u });
+          return { k: c.k, u: c.k.slice(c.k.lastIndexOf("|") + 1), f: c.fator || 1 };
+        } catch (e) {
+          return { k, u, f: 1 };
+        }
+      }
+      function finBaseProds(m) {
+        if (!m) return m;
+        const out = {};
+        for (const [k, o] of Object.entries(m)) {
+          const b = finChaveBase(k),
+            x = out[b.k] || (out[b.k] = { n: o.n, u: b.u, q: 0, v: 0, qs: 0 });
+          x.q = rr(x.q + (o.q || 0) * b.f);
+          x.v = rr(x.v + (o.v || 0));
+          x.qs = rr(x.qs + (o.qs || 0) * b.f);
+        }
+        return out;
+      }
+      function finBaseIt(m) {
+        if (!m) return m;
+        const out = {};
+        for (const [k, [q, v]] of Object.entries(m)) {
+          const b = finChaveBase(k),
+            x = out[b.k] || (out[b.k] = [0, 0]);
+          x[0] = rr(x[0] + q * b.f);
+          x[1] = rr(x[1] + v);
+        }
+        return out;
+      }
       const finKMes = (t) => {
         const d = new Date(t);
         return K.fin + "-" + d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
       };
       const finChaves = () => {
         try {
-          return armazem._todas().filter((k) => k === K.fin || k.startsWith(K.fin + "-"));
+          // só as chaves de mês ("...-2026-12"); a do "Contar a partir de" (...-desde) é outra coisa
+          return armazem._todas().filter((k) => k === K.fin || /^pedidos-ceasa-financeiro-\d{4}-\d{2}$/.test(k));
         } catch (e) {
           return [];
         }
@@ -6597,6 +6752,14 @@
         clearTimeout(finTimer);
         finTimer = setTimeout(finSincronizar, 2500);
       }
+      // apagar um consolidado: o resumo dele sai do Financeiro também (de qualquer data)
+      function finTirarLista(id) {
+        if (!podeFinEd()) return;
+        const a = finLer();
+        if (!a.listas[id]) return;
+        delete a.listas[id];
+        finGravar(a);
+      }
       // renomear / juntar fornecedor: os resumos guardados acompanham
       function finTrocarFornecedor(deK, para) {
         if (!podeFinEd()) return;
@@ -6656,14 +6819,36 @@
       // a lista aberta entra AO VIVO no período que tem o dia de hoje (marcada como parcial)
       function finDados(ini, fim) {
         const a = finLer(),
-          dentro = (x) => x.t >= ini && x.t < fim;
-        const listas = Object.values(a.listas).filter(dentro),
-          compras = Object.values(a.compras).filter(dentro).sort((x, y) => x.t - y.t);
+          desde = finDesde() ? diaT(finDesde()) : 0;
+        ini = Math.max(ini, desde); // antes do "Contar a partir de" nada entra
+        const dentro = (x) => x.t >= ini && x.t < fim;
+        // tudo na unidade base (caixa vira bandeja quando a medida está cadastrada)
+        const listas = Object.values(a.listas)
+            .filter(dentro)
+            .map((l) => ({
+              ...l,
+              prod: finBaseProds(l.prod),
+              cli: l.cli ? Object.fromEntries(Object.entries(l.cli).map(([k, o]) => [k, { ...o, it: finBaseIt(o.it) }])) : l.cli,
+            })),
+          compras = Object.entries(a.compras)
+            .filter(([, x]) => dentro(x))
+            .map(([id, c]) => ({ ...c, id, its: finBaseProds(c.its) }))
+            .sort((x, y) => x.t - y.t);
         const tAb = diaT(dataLista()); // a lista aberta conta no dia de trabalho dela
         let aberta = null;
         if (tAb >= ini && tAb < fim) {
           const v = finVendas(linhas($("txt").value).join("\n"), pdiaLer(), lj(K.ent, {}), corLer());
-          if (Object.keys(v.cli).length) listas.push((aberta = { t: tAb, nome: nomeVisivel() + " (aberta)", aberta: true, ...v }));
+          if (Object.keys(v.cli).length)
+            listas.push(
+              (aberta = {
+                t: tAb,
+                nome: nomeVisivel() + " (aberta)",
+                aberta: true,
+                ...v,
+                prod: finBaseProds(v.prod),
+                cli: Object.fromEntries(Object.entries(v.cli).map(([k, o]) => [k, { ...o, it: finBaseIt(o.it) }])),
+              }),
+            );
         }
         listas.sort((x, y) => x.t - y.t);
         // clientes juntados no cadastro: as vendas com o nome antigo somam no nome que ficou
@@ -6802,7 +6987,7 @@
       }
       // linha de produto (toque abre o detalhe)
       const linhaP = (p) =>
-        `<button type="button" class="fnP" data-fp="${esc(p.k)}"><div class="fnPn"><b>${esc(cap(p.n))}</b><span class="mut">${fmt(p.vq)} ${un(p.u)} vendido(s) ›</span></div>` +
+        `<button type="button" class="fnP" data-fp="${esc(p.k)}"><div class="fnPn"><b>${esc(cap(p.n))}</b><span class="mut">vendeu ${fmt(p.vq)} ${un(p.u)} ›</span></div>` +
         `<div class="fnPv"><span>vende ${brl(p.pv)} · paga ${brl(p.pc)} / ${un(p.u)}</span><b class="${p.mu < 0 ? "neg" : "pos"}">${sinal(p.mu)} / ${un(p.u)} (${pctTxt(p.pct)})</b></div></button>`;
       function renderFin() {
         const box = $("finBox");
@@ -6823,8 +7008,8 @@
         // lista aberta
         h +=
           `<div class="fnAb"><div class="fnAbT"><b>Lista aberta agora</b><span class="mut">${esc(nomeVisivel())}</span></div>` +
-          `<div class="fnK3"><div><span>Vendido</span><b>${brl(ab.tot)}</b>${ab.sp ? `<small>${ab.sp} item(ns) sem preço</small>` : ""}</div>` +
-          `<div><span>Comprado</span><b>${brl(ab.ct)}</b><small>${ab.nc} compra(s)${ab.cs ? ` · ${ab.cs} sem preço` : ""}</small></div>` +
+          `<div class="fnK3"><div><span>Vendido</span><b>${brl(ab.tot)}</b>${ab.sp ? `<small>${pl(ab.sp, "item", "itens")} sem preço</small>` : ""}</div>` +
+          `<div><span>Comprado</span><b>${brl(ab.ct)}</b><small>${pl(ab.nc, "compra")}${ab.cs ? ` · ${ab.cs} sem preço` : ""}</small></div>` +
           `<div><span>Resultado</span><b class="${resA < 0 ? "neg" : "pos"}">${sinal(resA)}</b></div></div></div>`;
         // período
         const modos = { dia: "Dia", semana: "Semana", mes: "Mês", ano: "Ano", tudo: "Tudo" };
@@ -6840,34 +7025,61 @@
               : `<b>${esc(per.rot)}</b>`) +
             `<button type="button" data-fn="1" aria-label="Próximo período"${atual ? " disabled" : ""}>›</button></div>`;
         h +=
-          `<div class="fnK"><div><span>Vendido</span><b>${brl(d.V)}</b><small>${d.nl} lista(s) consolidada(s)${d.aberta ? " + lista aberta (parcial)" : ""}</small></div>` +
-          `<div><span>Comprado</span><b>${brl(d.C)}</b><small>${d.nc} compra(s)</small></div>` +
+          `<div class="fnK"><div><span>Vendido</span><b>${brl(d.V)}</b><small>${d.nl ? pl(d.nl, "lista fechada", "listas fechadas") : ""}${d.nl && d.aberta ? " + " : ""}${d.aberta ? "lista aberta (ainda não fechada)" : ""}</small></div>` +
+          `<div><span>Comprado</span><b>${brl(d.C)}</b><small>${pl(d.nc, "compra")}</small></div>` +
           `<div><span>Lucro bruto</span><b class="${d.R < 0 ? "neg" : "pos"}">${sinal(d.R)}</b></div>` +
           `<div><span>Margem</span><b>${pctTxt(d.M)}</b></div></div>`;
-        if (d.vsp || d.csp)
-          h += `<p class="fnAv">Atenção: ${[d.vsp ? `${d.vsp} item(ns) vendido(s) sem preço` : "", d.csp ? `${d.csp} item(ns) comprado(s) sem preço` : ""].filter(Boolean).join(" e ")}. Os números ficam menores do que o real.</p>`;
+        // o que está sem preço, dizendo qual: compra sem preço abre a janela de Preços daquela compra
+        if (d.vsp || d.csp) {
+          h += `<div class="fnSemP"><p>Faltam preços, então o lucro real é diferente do mostrado.</p>`;
+          if (d.vsp) h += `<p class="mut">${pl(d.vsp, "item vendido", "itens vendidos")} sem preço de venda (veja em 2 Preço de venda).</p>`;
+          for (const c of d.compras.filter((x) => x.sp > 0)) {
+            const its = Object.values(c.its || {})
+              .filter((o) => o.qs > 0)
+              .map((o) => `${o.n} ${fmt(o.qs)} ${un(o.u)}`)
+              .join(", ");
+            const existe = typeof COMP !== "undefined" && COMP.some((x) => String(x.id) === String(c.id));
+            h += `<div class="fnSemL"><span>Sem preço de compra: <b>${esc(c.f)}</b>${its ? ", " + esc(its) : ""} <small class="mut">${dd(c.t)}</small></span>${existe ? `<button type="button" data-fpc="${esc(c.id)}">Preços</button>` : ""}</div>`;
+          }
+          h += `</div>`;
+        }
         h += finGrafico(finSerie(d, per.grao), per.grao);
         // produtos
         const comMargem = d.prods.filter((p) => p.lucro !== null),
           bons = [...comMargem].sort((a2, b2) => b2.lucro - a2.lucro).filter((p) => p.lucro > 0).slice(0, 8),
           ruins = comMargem.filter((p) => p.mu < 0).sort((a2, b2) => a2.lucro - b2.lucro);
         h += `<h3 class="sub">Produtos que mais dão lucro</h3>`;
-        h += bons.length ? bons.map(linhaP).join("") : '<p class="mut">Precisa ter preço de venda e de compra do mesmo produto, na mesma unidade.</p>';
+        h += bons.length ? bons.map(linhaP).join("") : '<p class="mut">Precisa ter preço de venda e de compra do mesmo produto.</p>';
         if (ruins.length) h += `<h3 class="sub neg">Vendendo abaixo do custo</h3>` + ruins.map(linhaP).join("");
         // vendido sem nenhuma compra no período: o custo não entrou (esqueceu de lançar? compra do tio?)
-        const semCusto = d.prods.filter((p) => p.vq > 0 && !p.cq).sort((a2, b2) => b2.vv - a2.vv);
+        const nomeDe = (k) => k.slice(0, k.lastIndexOf("|"));
+        const semCusto0 = d.prods.filter((p) => p.vq > 0 && !p.cq).sort((a2, b2) => b2.vv - a2.vv),
+          // comprou o produto em outra unidade e não tem a medida para juntar (ex.: compra em cx, venda em bj)
+          outraU = (p) => d.prods.find((q) => q !== p && q.cq > 0 && nomeDe(q.k) === nomeDe(p.k)),
+          semMedida = semCusto0.filter(outraU),
+          semCusto = semCusto0.filter((p) => !outraU(p));
+        if (semMedida.length)
+          h +=
+            `<h3 class="sub">Falta cadastrar a medida</h3>` +
+            `<p class="mut fnObs" style="margin:-4px 0 4px">Comprou numa unidade e vendeu em outra. Cadastre em Medidas quanto vem na embalagem para o custo entrar certo.</p>` +
+            semMedida
+              .map((p) => {
+                const q = outraU(p);
+                return `<div class="fnL fnLs"><span>${esc(cap(p.n))} <small class="mut">comprado em ${un(q.u)}, vendido em ${un(p.u)}</small></span><b>${brl(p.vv)}</b></div>`;
+              })
+              .join("");
         if (semCusto.length)
           h +=
             `<h3 class="sub">Vendido sem compra no período</h3>` +
             `<p class="mut fnObs" style="margin:-4px 0 4px">O custo desses produtos não entrou. O lucro está maior que o real: falta lançar a compra?</p>` +
             semCusto
-              .map((p) => `<button type="button" class="fnL" data-fp="${esc(p.k)}"><span>${esc(cap(p.n))} <small class="mut">${fmt(p.vq)} ${un(p.u)} vendido(s)</small></span><b>${brl(p.vv)} ›</b></button>`)
+              .map((p) => `<button type="button" class="fnL" data-fp="${esc(p.k)}"><span>${esc(cap(p.n))} <small class="mut">vendeu ${fmt(p.vq)} ${un(p.u)}</small></span><b>${brl(p.vv)} ›</b></button>`)
               .join("");
         // clientes
         h += `<h3 class="sub">Clientes que mais compram</h3>`;
         const topC = d.clientes.filter((c) => c.v > 0);
         const linhaC = (c) =>
-          `<button type="button" class="fnL" data-fc="${esc(c.k)}"><span>${esc(c.n)} <small class="mut">${c.nl} lista(s)</small></span><b>${brl(c.v)} ›</b><i style="width:${d.V ? (c.v / d.V) * 100 : 0}%"></i></button>`;
+          `<button type="button" class="fnL" data-fc="${esc(c.k)}"><span>${esc(c.n)} <small class="mut">${pl(c.nl, "lista")}</small></span><b>${brl(c.v)} ›</b><i style="width:${d.V ? (c.v / d.V) * 100 : 0}%"></i></button>`;
         h += topC.length
           ? topC.slice(0, 10).map(linhaC).join("") +
             (topC.length > 10 ? `<details class="fnMais"${maisAberto ? " open" : ""}><summary>ver todos (${topC.length})</summary>${topC.slice(10).map(linhaC).join("")}</details>` : "")
@@ -6878,7 +7090,7 @@
           ? d.forns
               .map(
                 (f) =>
-                  `<button type="button" class="fnL" data-ff="${esc(f.k)}"><span>${esc(f.n)} <small class="mut">${f.nc} compra(s)</small></span><b>${brl(f.v)} ›</b><i style="width:${d.C ? (f.v / d.C) * 100 : 0}%"></i></button>`,
+                  `<button type="button" class="fnL" data-ff="${esc(f.k)}"><span>${esc(f.n)} <small class="mut">${pl(f.nc, "compra")}</small></span><b>${brl(f.v)} ›</b><i style="width:${d.C ? (f.v / d.C) * 100 : 0}%"></i></button>`,
               )
               .join("")
           : '<p class="mut">Nenhuma compra no período.</p>';
@@ -6894,6 +7106,13 @@
                     .join(" · ")}</span></button>`,
               )
               .join("");
+        // "Contar a partir de": o Financeiro só conta daquele dia em diante (não apaga nada)
+        const ds = finDesde();
+        h +=
+          `<div class="fnDesde"><label for="finDesde">Contar a partir de</label>` +
+          `<input type="date" id="finDesde" value="${ds}" max="${isoDia(limite)}"${podeFinEd() ? "" : " disabled"}>` +
+          (ds && podeFinEd() ? `<button type="button" id="finDesdeTirar">Contar tudo</button>` : "") +
+          `<p class="mut">${ds ? `Vendas e compras de antes de ${dd(diaT(ds))} não entram nas contas. Nada foi apagado: dá para mudar a data quando quiser.` : "Escolha um dia para o Financeiro começar a contar dali em diante. Nada é apagado."}</p></div>`;
         box.innerHTML = h;
         const gr = box.querySelector(".fnG");
         if (gr) gr.scrollLeft = gr.scrollWidth; // mostra os dias mais recentes
@@ -6911,10 +7130,29 @@
           finMover(+n.dataset.fn);
           return renderFin();
         }
+        const pcb = e.target.closest("[data-fpc]");
+        if (pcb) {
+          if (typeof abrirPC === "function") abrirPC(pcb.dataset.fpc);
+          return;
+        }
+        const desdeEl = e.target.closest("#finDesdeTirar");
+        if (desdeEl) {
+          lset(K.finDesde, "");
+          renderFin();
+          toast("O Financeiro voltou a contar tudo");
+          return;
+        }
         const det = e.target.closest("[data-fc],[data-ff],[data-fp]");
         if (det) finDetAbrir(det.dataset.fc ? ["c", det.dataset.fc] : det.dataset.ff ? ["f", det.dataset.ff] : ["p", det.dataset.fp]);
       });
       $("finBox").addEventListener("change", (e) => {
+        if (e.target.id === "finDesde") {
+          if (!podeFinEd()) return;
+          lset(K.finDesde, e.target.value || "");
+          renderFin();
+          toast(e.target.value ? "O Financeiro conta a partir de " + dd(diaT(e.target.value)) : "O Financeiro voltou a contar tudo");
+          return;
+        }
         if (e.target.id !== "finData" || !e.target.value) return;
         const [y, mo, da] = e.target.value.split("-").map(Number);
         finRef = +new Date(y, mo - 1, da);
@@ -6992,7 +7230,7 @@
           }
           h += `<h2>${esc(nome)}</h2><p class="mut fnDp">Cliente · ${esc(per.rot)}</p>`;
           h += kpi([
-            ["Comprou", brl(tot), sp ? `${sp} item(ns) sem preço` : ""],
+            ["Comprou", brl(tot), sp ? `${pl(sp, "item", "itens")} sem preço` : ""],
             ["Listas", String(nl)],
             ["Média por lista", nl ? brl(tot / nl) : "—"],
           ]);
@@ -7006,7 +7244,7 @@
                 )
                 .join("")
             : '<p class="mut">Sem itens com preço no período.</p>';
-          if (semDet) h += `<p class="mut fnObs">${semDet} lista(s) antiga(s) sem o detalhe por produto.</p>`;
+          if (semDet) h += `<p class="mut fnObs">${pl(semDet, "lista antiga", "listas antigas")} sem o detalhe por produto.</p>`;
           h += `<h3 class="sub">Por lista</h3>`;
           h += L.slice()
             .reverse()
@@ -7039,7 +7277,7 @@
           };
           h += `<h2>${esc(nome)}</h2><p class="mut fnDp">Fornecedor · ${esc(per.rot)}</p>`;
           h += kpi([
-            ["Pago", brl(tot), sp ? `${sp} item(ns) sem preço` : ""],
+            ["Pago", brl(tot), sp ? `${pl(sp, "item", "itens")} sem preço` : ""],
             ["Compras", String(CP.length)],
             ["Média por compra", CP.length ? brl(tot / CP.length) : "—"],
           ]);
@@ -8324,9 +8562,10 @@
           cob = rl.filter((x) => !x.l.f);
         const brow = ({ r, l }) => {
           const u = AB[r.un],
-            qtxt = r.tab ? fmt(l.sug) + " " + bigAB(r.p) : fmt(l.f) + " " + u,
+            pq = compraPequena(r, l),
+            qtxt = r.tab && !pq ? fmt(l.sug) + " " + bigAB(r.p) : fmt(l.f) + " " + u,
             exTxt =
-              r.tab && l.ex && l.ex !== l.sug
+              r.tab && !pq && l.ex && l.ex !== l.sug
                 ? ` <small class="mut">(exato: ${fmt(l.ex)} ${bigAB(r.p)})</small>`
                 : "",
             conta =
@@ -8353,8 +8592,10 @@
           return (
             `<div class="br ${l.f ? "f" : "o"}" data-k="${esc(l.k)}" data-n="${esc(r.p)}" data-u="${r.un}"><div><span class="pn">${esc(r.p)}</span></div>` +
             `<div class="bc">${l.f ? `<span class="buy">Comprar ${qtxt}</span>${exTxt}` : '<span class="ok">ok ✓</span>'}</div>` +
-            `<div class="bm"><span>${r.ent || r.canc ? "Falta entregar" : "Pedido"} <b>${fmt(r.total)}</b> ${u}${r.ent || r.canc ? ` <small class="mut">(${[r.ent ? fmt(r.ent) + " já entregue" : "", r.canc ? fmt(r.canc) + " não entregue" : ""].filter(Boolean).join(", ")})</small>` : ""}</span><label>Estoque <input class="ei" inputmode="decimal" value="${l.has ? String(l.q).replace(".", ",") : ""}" placeholder="0" aria-label="Estoque de ${esc(r.p)}"> ${u}</label>${l.f ? `<span>Falta <b>${fmt(l.f)}</b> ${u}</span><button data-add="${l.add}" data-cq="${r.tab ? l.sug : l.f}" data-cu="${r.tab ? bigU(r.p) : r.un}">Comprei ${qtxt}</button>` : ""}</div>` +
-            `<div class="cv"><div class="bar"><i style="width:${pct}%"></i></div><span>${st}</span></div></div>`
+            `<div class="bm"><span>${r.ent || r.canc ? "Falta entregar" : "Pedido"} <b>${fmt(r.total)}</b> ${u}${r.ent || r.canc ? ` <small class="mut">(${[r.ent ? fmt(r.ent) + " já entregue" : "", r.canc ? fmt(r.canc) + " não entregue" : ""].filter(Boolean).join(", ")})</small>` : ""}</span><label>Estoque <input class="ei" inputmode="decimal" value="${l.has ? String(l.q).replace(".", ",") : ""}" placeholder="0" aria-label="Estoque de ${esc(r.p)}"> ${u}</label>${l.f ? `<span>Falta <b>${fmt(l.f)}</b> ${u}</span><button data-add="${pq ? l.f : l.add}" data-cq="${r.tab && !pq ? l.sug : l.f}" data-cu="${r.tab && !pq ? bigU(r.p) : r.un}">Comprei ${qtxt}</button>` : ""}</div>` +
+            (l.q < 0
+              ? `<div class="cv"><span>${st}</span></div></div>`
+              : `<div class="cv"><div class="bar"><i style="width:${pct}%"></i></div><span>${st}</span></div></div>`)
           );
         };
         $("bsum").innerHTML = rl.length
@@ -8374,6 +8615,7 @@
         renderPendAnt();
         estoqueJuntarDepois();
         cpdPodar();
+        cpdAcompanhar();
         abasArrumar();
         finAgendar();
         if ($("app").dataset.t === "fin" || $("app").dataset.d === "fin") renderFin();
@@ -8450,6 +8692,13 @@
           toast(`Confirme ${falta} cliente${falta > 1 ? "s" : ""} antes de salvar`);
           $("confCli").scrollIntoView({ behavior: "smooth", block: "start" });
           return;
+        }
+        {
+          const pn = parse($("novo").value);
+          if (![...pn.cl.values()].some((c) => c.itens.length) && !pn.duv.length) {
+            toast("Esse pedido não tem itens. Escreva os itens embaixo do nome do cliente");
+            return;
+          }
         }
         aplicarConfirmacoes();
         if (!adicionar($("novo").value)) {
@@ -9036,6 +9285,10 @@
             }
         return m;
       }
+      // falta pouco (menos de 1/4 da caixa): comprar na unidade do pedido, sem arredondar para meia caixa
+      const compraPequena = (r, l) => !!(r.tab && l.f > 0 && l.ex < 0.25);
+      // o que vai para a lista de compra a partir de uma linha do "Falta comprar"
+      const itemDaFalta = (r, l) => (r.tab && !compraPequena(r, l) ? { p: r.p, u: bigU(r.p), q: l.sug } : { p: r.p, u: r.un, q: l.f });
       function liq(r) {
         const k = sem(r.p) + "|" + r.un,
           e = get(ES, k),
@@ -9447,7 +9700,7 @@
             antes = x.q,
             falt = r2(tot - Math.max(antes, 0)); // negativo de antes não é falta desta lista
           x.q = r2(antes - tot);
-          ES[k] = x;
+          if (get(ES, k) || x.q !== 0) ES[k] = x; // só entra no estoque se já estava nele ou se ficou negativo
           mov(
             g,
             "pedido",
@@ -9602,9 +9855,10 @@
           b.dataset.a === "del" &&
           podeFinEd() &&
           confirm(
-            'Apagar "' + c.nome + '" dos Consolidados?\n\nEla sai também do Financeiro: as vendas dessa lista deixam de contar. O estoque não muda.',
+            'Apagar "' + c.nome + '" dos Consolidados?\n\nAs vendas dessa lista saem do Financeiro. O estoque e as compras não mudam.\n\nPara só tirar dias antigos das contas, sem apagar nada, use "Contar a partir de" no fim da aba Financeiro.',
           )
         ) {
+          finTirarLista(String(c.id));
           CONS = CONS.filter((x) => x.id !== c.id);
           salvarCons();
           renderCons();
@@ -10088,11 +10342,22 @@
       );
       const antesHtml = (id, titulo, lista, linha) =>
         lista.length
-          ? `<details class="det antes" data-ant="${id}"${ANT.has(id) ? " open" : ""}><summary>${titulo} (${lista.length})</summary>` +
+          ? `<details class="det antes" data-ant="${id}"${ANT.has(id) ? " open" : ""}><summary>${titulo} · ${lista.length}</summary>` +
             lista.slice(0, LIM[id]).map(linha).join("") +
             mais(id, lista.length) +
             `</details>`
           : "";
+      // compra da lista anterior (a última fechada)? As mais antigas continuam guardadas e no Financeiro
+      function compraDaAnterior(c) {
+        const a = CONS[0];
+        if (!a) return false;
+        if (c.lid !== undefined && a.lid !== undefined) return c.lid === a.lid;
+        return !!(c.dl && a.dl && c.dl === a.dl);
+      }
+      const tituloAnterior = (o) => {
+        const a = CONS[0];
+        return `Ver ${o} da lista anterior` + (a ? ` (${a.dl ? "lista de " + diaTxt(a.dl) : a.nome || ""})` : "");
+      };
       function renderComp() {
         const pen = COMP.filter((c) => c.st === "ag"),
           fim = COMP.filter((c) => c.st !== "ag"),
@@ -10103,13 +10368,14 @@
             pen.length || "";
         $("bM").textContent = (+$("bP").textContent || 0) + pen.length || "";
         fillFl();
+        if ($("cpD")) setTimeout(cpSemPreco, 0);
         const cpNa = COMP.filter((c) => c.st === "ag" || compraDaLista(c)),
           cpAnt = COMP.filter((c) => !(c.st === "ag" || compraDaLista(c)));
         const linhaCp = (c) =>
                   `<div class="sv" data-id="${c.id}"><div><b>${esc(cap(c.f))}</b> <span class="mut">· ${esc(cap(c.c) || "sem comprador")} · ${dtf(c.t)}${c.dl ? " · lista " + diaTxt(c.dl) : ""}</span><div class="mut">${c.its.map((x) => fmt(x.q) + " " + AB[x.u] + " " + esc(x.p)).join(" · ")}</div>${c.st === "ag" ? '<span class="wn">aguardando conferência</span>' : '<span class="ok">conferida</span>'}</div><div><button data-a="del">Apagar</button></div></div>`;
         $("cpL").innerHTML =
           (cpNa.length ? cpNa.slice(0, LIM.cp).map(linhaCp).join("") + mais("cp", cpNa.length) : '<p class="mut">Nenhuma compra registrada nesta lista ainda.</p>') +
-          antesHtml("cpa", "Ver compras de listas anteriores", cpAnt, linhaCp);
+          antesHtml("cpa", tituloAnterior("compras"), cpAnt.filter(compraDaAnterior), linhaCp);
         $("cfL").innerHTML =
           (pen.length
             ? `<div class="hd"><b>Esperando conferência (${pen.length})</b><button data-pdf="pen">Imprimir folha para conferir</button></div>` +
@@ -10140,7 +10406,7 @@
                   fimNa.slice(0, LIM.cf).map(linhaCf).join("") +
                   mais("cf", fimNa.length) +
                   "</details>"
-                : "") + antesHtml("cfa", "Ver conferidas de listas anteriores", fimAnt, linhaCf)
+                : "") + antesHtml("cfa", tituloAnterior("conferidas"), fimAnt.filter(compraDaAnterior), linhaCf)
             );
           })();
       }
@@ -10231,6 +10497,45 @@
       }
       // tira da lista de compra: itens de listas anteriores e produtos que já não faltam
       // (itens postos na mão em "Adicionar item" ficam até o ✕ ou até fechar com o fornecedor)
+      // Depois de "Iniciar compra", a lista de compra acompanha o "Falta comprar": entra o que passou
+      // a faltar, muda a quantidade que o app colocou, sai o que deixou de faltar (cpdPodar).
+      // Quantidade mudada à mão (x.mexeu) não é trocada: aparece "O pedido mudou" com botão.
+      let cpdDepois = false;
+      function cpdAcompanhar() {
+        if (typeof Nuvem !== "undefined" && !Nuvem.usuario) return;
+        const lid = lget(K.lid) || "";
+        const ini = disco.get("ceasa-compra-iniciada"); // lid da lista em que tocaram "Iniciar compra"
+        if (!ultima || ini == null || ini !== lid) return;
+        let mudou = false;
+        for (const r of ultima.rows) {
+          const l = liq(r);
+          if (!(l.f > 0)) continue;
+          const alvo = itemDaFalta(r, l),
+            ck = chaveCompra({ produto: alvo.p, un: alvo.u }).k,
+            x = CPD.find((y) => !y.manual && chaveCompra({ produto: y.p, un: y.u }).k === ck);
+          if (!x) {
+            CPD.push({ ...alvo, rec: null, auto: true, lid });
+            mudou = true;
+          } else if (!x.mexeu) {
+            if (x.u !== alvo.u || x.q !== alvo.q) {
+              x.u = alvo.u;
+              x.q = alvo.q;
+              x.ja = ""; // "faltam X (já comprou...)" ficou velho: a quantidade já é a que falta agora
+              mudou = true;
+            }
+          } else {
+            const av = x.u === alvo.u && x.q !== alvo.q ? alvo.q : null;
+            if ((x.av ?? null) !== av) {
+              x.av = av;
+              mudou = true;
+            }
+          }
+        }
+        if (!mudou) return;
+        // não redesenha embaixo do dedo: se estiver digitando na lista, espera sair do campo
+        if ($("cpD").contains(document.activeElement)) cpdDepois = true;
+        else renderCpd();
+      }
       function cpdPodar() {
         if (typeof Nuvem !== "undefined" && !Nuvem.usuario) return; // ainda carregando: não mexe
         const lid = lget(K.lid) || "",
@@ -10244,8 +10549,31 @@
         });
         if (CPD.length !== antes) renderCpd();
       }
+      function cpSemPreco() {
+        let el = $("cpSemP");
+        if (!el) {
+          $("cpD").insertAdjacentHTML("afterend", '<div id="cpSemP"></div>');
+          el = $("cpSemP");
+          el.addEventListener("click", (e) => {
+            const b = e.target.closest("button[data-pcp]");
+            if (b) abrirPC(b.dataset.pcp);
+          });
+        }
+        const cs = podePC() ? COMP.filter((c) => compraDaLista(c) && pcTotal(c).f > 0) : [];
+        el.innerHTML = cs.length
+          ? `<div class="cpSemP"><div class="mut">Compras desta lista sem preço</div>` +
+            cs
+              .map((c) => {
+                const f = pcTotal(c).f;
+                return `<div class="cpSemL"><span>${esc(cap(c.f))} <small class="mut">falta ${f} preço${f > 1 ? "s" : ""}</small></span><button data-pcp="${c.id}">Preços</button></div>`;
+              })
+              .join("") +
+            `</div>`
+          : "";
+      }
       function renderCpd() {
         fillFl();
+        setTimeout(cpSemPreco, 0);
         setTimeout(updFech, 0);
         $("cpD").innerHTML = CPD.length
           ? CPD.map(
@@ -10255,6 +10583,9 @@
                 (podePC() ? `<span class="cpPr">R$<input class="cpv" data-i="${i}" inputmode="decimal" placeholder="preço/${AB[x.u]}" value="${esc(x.pv || "")}" aria-label="Preço de ${esc(x.p)} por ${AB[x.u]}"></span>` : "") +
                 `</div>` +
                 (x.ja ? `<div class="cpDica">${esc(x.ja)}</div>` : "") +
+                (x.av != null
+                  ? `<div class="cpAv">O pedido mudou: agora falta ${fmt(x.av)} ${AB[x.u]}. <button data-usar="${i}">Usar ${fmt(x.av)} ${AB[x.u]}</button></div>`
+                  : "") +
                 (podePC() && pcDica(x.p, x.u) ? `<div class="cpDica">${esc(pcDica(x.p, x.u))}</div>` : "") +
                 `</div>`,
             ).join("") +
@@ -10289,6 +10620,7 @@
           const it = CPD[+cu.dataset.i];
           if (it.alvo == null) (it.alvo = it.q), (it.u0 = it.u);
           it.u = cu.value;
+          it.mexeu = true;
           renderCpd(); // a dica e o "preço/unidade" mudam junto
           return;
         }
@@ -10325,7 +10657,27 @@
         const it = CPD[+i.dataset.i];
         if (it.alvo == null) (it.alvo = it.q), (it.u0 = it.u);
         it.q = v;
+        it.mexeu = true; // a pessoa escolheu: o app só avisa se o pedido mudar
+        it.av = null;
         cpSomar();
+      });
+      $("cpD").addEventListener("focusout", () =>
+        setTimeout(() => {
+          if (cpdDepois && !$("cpD").contains(document.activeElement)) {
+            cpdDepois = false;
+            renderCpd();
+          }
+        }, 0),
+      );
+      $("cpD").addEventListener("click", (e) => {
+        const b = e.target.closest("button[data-usar]");
+        if (!b) return;
+        const x = CPD[+b.dataset.usar];
+        if (!x || x.av == null) return;
+        x.q = x.av;
+        x.av = null;
+        x.mexeu = false; // volta a acompanhar o pedido
+        renderCpd();
       });
       $("cpD").addEventListener("input", (e) => {
         const pv = e.target.closest("input.cpv");
@@ -10390,11 +10742,8 @@ Ele continua em "Falta comprar".`)) return;
         const its = ultima.rows
           .map((r) => ({ r, l: liq(r) }))
           .filter((x) => x.l.f > 0)
-          .map(({ r, l }) =>
-            r.tab
-              ? { p: r.p, u: bigU(r.p), q: l.sug, rec: null }
-              : { p: r.p, u: r.un, q: l.f, rec: null },
-          );
+          .map(({ r, l }) => ({ ...itemDaFalta(r, l), rec: null, auto: true }));
+        disco.set("ceasa-compra-iniciada", lget(K.lid) || ""); // daqui em diante a lista acompanha o Falta comprar
         if (!its.length) {
           toast("Nada falta comprar");
           return;
@@ -10415,7 +10764,7 @@ Ele continua em "Falta comprar".`)) return;
         $("cpSeg")
           .querySelectorAll("button")
           .forEach((x) => x.setAttribute("aria-current", String(x.dataset.v === "reg")));
-        toast(its.length + " item(ns) da lista. Ajuste o que realmente comprou.");
+        toast(its.length + (its.length === 1 ? " item da lista" : " itens da lista") + ". A lista de compra acompanha os pedidos novos.");
       };
       $("iniC").onclick = iniciarCompra;
       $("cpTodos").onclick = () => {
@@ -10432,6 +10781,16 @@ Ele continua em "Falta comprar".`)) return;
         if (!marc.length) {
           toast("Marque os itens que comprou deste fornecedor");
           return;
+        }
+        if (podePC()) {
+          const semP = marc.filter((x) => pcNum(x.pv) === null);
+          if (
+            semP.length &&
+            !confirm(
+              `${semP.length === 1 ? "1 item está" : semP.length + " itens estão"} sem preço de compra: ${semP.map((x) => x.p).join(", ")}.\n\nOK = fechar mesmo assim (dá para pôr o preço depois)\nCancelar = voltar e preencher`,
+            )
+          )
+            return;
         }
         if (!f) {
           toast("Diga o fornecedor (campo acima da lista)");
