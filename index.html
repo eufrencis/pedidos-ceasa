@@ -2713,6 +2713,10 @@
         cursor: pointer;
         padding: 6px 0;
       }
+      .cfDepois {
+        margin-top: 8px;
+        font-size: 12.5px;
+      }
 </style>
   </head>
   <body>
@@ -5716,6 +5720,11 @@
         }
         return h + (typeof iaNovoProdutos === "function" ? iaNovoProdutos(c) : "");
       }
+      // antes de confirmar o cliente: só um aviso curto (uma coisa por vez)
+      function novoExtrasDepois(c) {
+        const n = confDuvs.filter((d) => sem(d.cliente || "").trim() === sem(c.nome).trim()).length;
+        return n ? `<div class="mut cfDepois">Depois de escolher este cliente, tem ${n === 1 ? "1 linha" : n + " linhas"} para conferir.</div>` : "";
+      }
       // a linha passa a ser o cabeçalho do cliente escolhido (e o pedido se divide em dois clientes)
       function novoLinhaCliente(idx, nome) {
         const L = linhas($("novo").value);
@@ -5778,13 +5787,13 @@
           return (
             `<div class="cf" data-k="${k}" data-msg="${msg}"><span class="mut">Na mensagem: ${msg}</span>` +
             `<div class="cfQ">É o cliente <b>${esc(sug.nome)}</b>?</div><div class="mut cfIt">${esc(resumoItens(c))}</div>` +
-            novoExtras(c) +
-            `<div class="cfAc"><button data-a="conf" data-nome="${esc(sug.nome)}" class="pri">Confirmar</button>${sel}</div></div>`
+            `<div class="cfAc"><button data-a="conf" data-nome="${esc(sug.nome)}" class="pri">Confirmar</button>${sel}</div>` +
+            novoExtrasDepois(c) +
+            `</div>`
           );
         return (
           `<div class="cf" data-k="${k}" data-msg="${msg}"><div class="cfTop"><span class="mut">Na mensagem: ${msg}</span><span class="selo sem">cliente novo</span></div>` +
           `<input class="cfNome" value="${msg}" aria-label="Nome do cliente para cadastrar"><div class="mut cfIt">${esc(resumoItens(c))}</div>` +
-          novoExtras(c) +
           iaDicaCliente(c) + // sugestão da IA (se houver): "Parece ser Jade - ECONOMIA"
           (() => {
             // já tem cliente com nome parecido: mostra antes de cadastrar outro
@@ -5794,7 +5803,9 @@
                 `<div class="cfParL">${par.map((n) => `<button data-a="conf" data-nome="${esc(n)}">${esc(n)}</button>`).join("")}</div></div>`
               : "";
           })() +
-          `<div class="cfAc"><button data-a="cad" class="pri">Cadastrar e confirmar</button>${sel}</div></div>`
+          `<div class="cfAc"><button data-a="cad" class="pri">Cadastrar e confirmar</button>${sel}</div>` +
+          novoExtrasDepois(c) +
+          `</div>`
         );
       }
 
@@ -10968,8 +10979,34 @@
       // a faltar, muda a quantidade que o app colocou, sai o que deixou de faltar (cpdPodar).
       // Quantidade mudada à mão (x.mexeu) não é trocada: aparece "O pedido mudou" com botão.
       let cpdDepois = false;
+      // alguém mexeu no item? (quantidade/unidade à mão, marcou ou pôs preço)
+      const cpdMexido = (x) => !!(x.mexeu || x.sel || (x.pv && String(x.pv).trim()));
+      // junta itens repetidos do mesmo produto (ex.: "0,5 cx" de antes e "1,5 bj" do jeito novo):
+      // fica o que alguém mexeu; se ninguém mexeu, o mais novo
+      function cpdJuntar() {
+        const grupos = new Map();
+        for (const x of CPD) {
+          if (x.manual) continue;
+          const k = chaveCompra({ produto: x.p, un: x.u }).k;
+          if (!grupos.has(k)) grupos.set(k, []);
+          grupos.get(k).push(x);
+        }
+        const tirar = new Set();
+        for (const g of grupos.values())
+          if (g.length > 1) {
+            const fica = g.find(cpdMexido) || g[g.length - 1];
+            for (const x of g) if (x !== fica) tirar.add(x);
+          }
+        if (!tirar.size) return false;
+        CPD = CPD.filter((x) => !tirar.has(x));
+        return true;
+      }
       function cpdAcompanhar() {
         if (typeof Nuvem !== "undefined" && !Nuvem.usuario) return;
+        if (cpdJuntar()) {
+          if ($("cpD").contains(document.activeElement)) cpdDepois = true;
+          else renderCpd();
+        }
         const lid = lget(K.lid) || "";
         const ini = disco.get("ceasa-compra-iniciada"); // lid da lista em que tocaram "Iniciar compra"
         if (!ultima || ini == null || ini !== lid) return;
@@ -10983,7 +11020,7 @@
           if (!x) {
             CPD.push({ ...alvo, rec: null, auto: true, lid });
             mudou = true;
-          } else if (!x.mexeu) {
+          } else if (!cpdMexido(x)) {
             if (x.u !== alvo.u || x.q !== alvo.q) {
               x.u = alvo.u;
               x.q = alvo.q;
@@ -11215,8 +11252,21 @@ Ele continua em "Falta comprar".`)) return;
           toast("Nada falta comprar");
           return;
         }
-        const naLista = new Set(CPD.map((x) => sem(x.p) + "|" + x.u)),
-          novos = its.filter((x) => !naLista.has(sem(x.p) + "|" + x.u));
+        // compara pelo produto (caixa e bandeja do mesmo produto são o mesmo item): troca o que o app
+        // tinha posto, em vez de acrescentar outro; o que alguém mexeu fica como está
+        cpdJuntar();
+        const kc = (x) => chaveCompra({ produto: x.p, un: x.u }).k,
+          naLista = new Map(CPD.filter((x) => !x.manual).map((x) => [kc(x), x])),
+          novos = [];
+        for (const x of its) {
+          const y = naLista.get(kc(x));
+          if (!y) novos.push(x);
+          else if (!cpdMexido(y)) {
+            y.u = x.u;
+            y.q = x.q;
+          }
+        }
+        renderCpd();
         if (!novos.length) {
           toast("O que falta comprar já está na lista de compra");
           $("cmpCard").scrollIntoView({ behavior: "smooth", block: "start" });
