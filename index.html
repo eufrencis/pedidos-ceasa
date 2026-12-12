@@ -2748,6 +2748,47 @@
         font-size: 13px;
         padding: 4px 6px;
       }
+      .buyB {
+        border: 0;
+        cursor: pointer;
+        font: inherit;
+      }
+      .buyS {
+        font-size: 11px;
+        opacity: 0.8;
+      }
+      .cmpEsc {
+        grid-column: 1 / -1;
+        margin: 2px 0 6px;
+        font-size: 13px;
+      }
+      .cmpOps {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+        gap: 6px;
+        margin-top: 6px;
+      }
+      .cmpOp {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 2px;
+        padding: 8px 10px;
+        text-align: left;
+        min-width: 0;
+      }
+      .cmpOp small {
+        font-size: 11.5px;
+      }
+      .cmpOp.on {
+        border-color: var(--acc, #5ec48a);
+      }
+      .cmpOp.off {
+        opacity: 0.55;
+      }
+      .cmpVolta {
+        margin-top: 6px;
+      }
 </style>
   </head>
   <body>
@@ -9154,9 +9195,10 @@
         const brow = ({ r, l }) => {
           const u = AB[r.un],
             pq = compraPequena(r, l),
-            qtxt = r.tab && !pq ? fmt(l.sug) + " " + bigAB(r.p) : fmt(l.f) + " " + u,
+            esc0 = compraEscolhida(r, l),
+            qtxt = esc0 ? fmt(esc0.q) + " " + AB[esc0.u] : r.tab && !pq ? fmt(l.sug) + " " + bigAB(r.p) : fmt(l.f) + " " + u,
             exTxt =
-              r.tab && !pq && l.ex && l.ex !== l.sug
+              !esc0 && r.tab && !pq && l.ex && l.ex !== l.sug
                 ? ` <small class="mut">(exato: ${fmt(l.ex)} ${bigAB(r.p)})</small>`
                 : "",
             conta =
@@ -9182,8 +9224,9 @@
           const st = st0 + pedTxt;
           return (
             `<div class="br ${l.f ? "f" : "o"}" data-k="${esc(l.k)}" data-n="${esc(r.p)}" data-u="${r.un}"><div><span class="pn">${esc(r.p)}</span></div>` +
-            `<div class="bc">${l.f ? `<span class="buy">Comprar ${qtxt}</span>${exTxt}` : '<span class="ok">ok ✓</span>'}</div>` +
-            `<div class="bm"><span>${r.ent || r.canc ? "Falta entregar" : "Pedido"} <b>${fmt(r.total)}</b> ${u}${r.ent || r.canc ? ` <small class="mut">(${[r.ent ? fmt(r.ent) + " já entregue" : "", r.canc ? fmt(r.canc) + " não entregue" : ""].filter(Boolean).join(", ")})</small>` : ""}</span><label>Estoque <input class="ei" inputmode="decimal" value="${l.has ? String(l.q).replace(".", ",") : ""}" placeholder="0" aria-label="Estoque de ${esc(r.p)}"> ${u}</label>${l.f ? `<span>Falta <b>${fmt(l.f)}</b> ${u}</span><button data-add="${pq ? l.f : l.add}" data-cq="${r.tab && !pq ? l.sug : l.f}" data-cu="${r.tab && !pq ? bigU(r.p) : r.un}">Comprei ${qtxt}</button>` : ""}</div>` +
+            `<div class="bc">${l.f ? `<button type="button" class="buy buyB" data-cmp="${esc(l.k)}" aria-expanded="${cmpAberto === l.k}">Comprar ${qtxt} <span class="buyS">▾</span></button>${exTxt}` : '<span class="ok">ok ✓</span>'}</div>` +
+            (l.f && cmpAberto === l.k ? cmpEscolhaHtml(r, l, esc0) : "") +
+            `<div class="bm"><span>${r.ent || r.canc ? "Falta entregar" : "Pedido"} <b>${fmt(r.total)}</b> ${u}${r.ent || r.canc ? ` <small class="mut">(${[r.ent ? fmt(r.ent) + " já entregue" : "", r.canc ? fmt(r.canc) + " não entregue" : ""].filter(Boolean).join(", ")})</small>` : ""}</span><label>Estoque <input class="ei" inputmode="decimal" value="${l.has ? String(l.q).replace(".", ",") : ""}" placeholder="0" aria-label="Estoque de ${esc(r.p)}"> ${u}</label>${l.f ? `<span>Falta <b>${fmt(l.f)}</b> ${u}</span><button data-add="${esc0 ? esc0.add : pq ? l.f : l.add}" data-cq="${esc0 ? esc0.q : r.tab && !pq ? l.sug : l.f}" data-cu="${esc0 ? esc0.u : r.tab && !pq ? bigU(r.p) : r.un}">Comprei ${qtxt}</button>` : ""}</div>` +
             (l.q < 0
               ? `<div class="cv"><span>${st}</span></div></div>`
               : `<div class="cv"><div class="bar"><i style="width:${pct}%"></i></div><span>${st}</span></div></div>`)
@@ -9888,7 +9931,42 @@
       // falta pouco (menos de 1/4 da caixa): comprar na unidade do pedido, sem arredondar para meia caixa
       const compraPequena = (r, l) => !!(r.tab && l.f > 0 && l.ex < 0.25);
       // o que vai para a lista de compra a partir de uma linha do "Falta comprar"
-      const itemDaFalta = (r, l) => (r.tab && !compraPequena(r, l) ? { p: r.p, u: bigU(r.p), q: l.sug } : { p: r.p, u: r.un, q: l.f });
+      const itemDaFalta = (r, l) => {
+        const e = typeof compraEscolhida === "function" && compraEscolhida(r, l);
+        if (e) return { p: r.p, u: e.u, q: e.q };
+        return r.tab && !compraPequena(r, l) ? { p: r.p, u: bigU(r.p), q: l.sug } : { p: r.p, u: r.un, q: l.f };
+      };
+      // unidade escolhida para comprar cada produto (fica neste aparelho): {produto: unidade}
+      const CMP_UN = "ceasa-compra-unidade";
+      const cmpPrefs = () => {
+        try {
+          return JSON.parse(disco.get(CMP_UN) || "{}") || {};
+        } catch (e) {
+          return {};
+        }
+      };
+      let cmpAberto = ""; // linha do Falta comprar com a escolha de unidade aberta
+      // quantas unidades da linha (r.un) tem 1 u; null se não tem medida
+      function cmpFator(r, u) {
+        if (u === r.un) return 1;
+        const a = fatorU(r.p, u),
+          b = fatorU(r.p, r.un);
+        return a && b ? a / b : null;
+      }
+      // quanto comprar na unidade u: caixa e saco arredondam para cima (meia em meia); o resto, exato
+      function compraNa(r, l, u) {
+        const f = cmpFator(r, u);
+        if (!f || !(l.f > 0)) return null;
+        const ex = r2(l.f / f),
+          grande = u === "caixa" || u === "saco",
+          q = grande ? subir(ex, r.p) : ex;
+        return { u, q, ex, f, add: r2(q * f), sobra: r2(q * f - l.f) };
+      }
+      // a unidade escolhida para o produto (se ainda tiver medida para ela)
+      function compraEscolhida(r, l) {
+        const u = cmpPrefs()[sem(r.p).trim()];
+        return u ? compraNa(r, l, u) : null;
+      }
       function liq(r) {
         const k = sem(r.p) + "|" + r.un,
           e = get(ES, k),
@@ -10123,6 +10201,58 @@
         movEst(a, k, n, u, v);
         render();
       };
+      // escolha da unidade: uma opção por unidade com medida; sem medida, apagada com "cadastrar medida"
+      function cmpEscolhaHtml(r, l, atual) {
+        const us = [...new Set([r.un, ...Object.keys((fatoresDe(r.p) || { F: {} }).F)])].filter((u) => AB[u]),
+          faltam = ["bandeja", "kg", "caixa"].filter((u) => !us.includes(u));
+        const uAtual = atual ? atual.u : null;
+        return (
+          `<div class="cmpEsc"><div class="mut">Comprar em:</div><div class="cmpOps">` +
+          us
+            .map((u) => {
+              const c = compraNa(r, l, u);
+              if (!c) return "";
+              const det =
+                c.q !== c.ex
+                  ? `exato ${fmt(c.ex)} ${AB[u]}${c.sobra > 0 ? ` · sobra ${fmt(c.sobra)} ${AB[r.un]}` : ""}`
+                  : u === r.un
+                    ? "o que falta"
+                    : `= ${fmt(l.f)} ${AB[r.un]}`;
+              return `<button type="button" class="cmpOp${uAtual === u ? " on" : ""}" data-cmpu="${u}"><b>${fmt(c.q)} ${AB[u]}</b><small class="mut">${det}</small></button>`;
+            })
+            .join("") +
+          faltam.map((u) => `<button type="button" class="cmpOp off" data-cmpmed="1"><b>${AB[u]}</b><small class="mut">cadastrar medida</small></button>`).join("") +
+          `</div>${uAtual ? `<button type="button" class="lnk cmpVolta" data-cmpu="">Voltar ao automático</button>` : ""}</div>`
+        );
+      }
+      $("buy").addEventListener("click", (e) => {
+        const bb = e.target.closest(".buyB");
+        if (bb) {
+          cmpAberto = cmpAberto === bb.dataset.cmp ? "" : bb.dataset.cmp;
+          render();
+          return;
+        }
+        if (e.target.closest("[data-cmpmed]")) {
+          cmpAberto = "";
+          aba("med");
+          return;
+        }
+        const op = e.target.closest("[data-cmpu]");
+        if (op) {
+          const row = op.closest(".br"),
+            pr = cmpPrefs(),
+            k = sem(row.dataset.n).trim();
+          if (op.dataset.cmpu) pr[k] = op.dataset.cmpu;
+          else delete pr[k];
+          disco.set(CMP_UN, JSON.stringify(pr));
+          // na lista de compra: o item que o app pôs passa para a unidade escolhida
+          for (const x of CPD) if (!x.manual && !cpdMexido(x) && sem(x.p).trim() === k) x.mexeu = false;
+          cmpAberto = "";
+          render();
+          renderCpd();
+          return;
+        }
+      });
       // aba Compra: botão "Comprei" (soma o que falta, em caixas cheias) e campo Estoque (contagem)
       $("buy").addEventListener("click", (e) => {
         const b = e.target.closest("button[data-add]");
