@@ -3818,10 +3818,7 @@
               </p>
               <div id="est" class="estg"></div>
               <div class="estacts">
-                <button id="esZero">Zerar todo o estoque</button
-                ><button id="esDel" class="perigo">
-                  Excluir todo o estoque
-                </button>
+                <button id="esZero">Zerar todo o estoque</button>
               </div>
               <details class="det">
                 <summary>Novo produto no estoque</summary>
@@ -4482,6 +4479,7 @@
       // ou erro de digitação (1 letra de diferença, ou só pontuação: "jilo-" / "jilo").
       // Devolve pares [errado, certo]; o "certo" é o mais limpo, o já conhecido e o mais usado.
       function parecidos(cl) {
+        const catP = typeof iaProdutos === "function" ? iaProdutos() : new Map();
         const ps = new Map(),
           qt = new Map(),
           r = [];
@@ -4536,6 +4534,7 @@
               b = ks[j];
             if (DIF.includes(a + "|" + b) || DIF.includes(b + "|" + a))
               continue;
+            if (catP.has(sem(a).trim()) || catP.has(sem(b).trim())) continue; // um deles está no estoque: quem confere é o estoque
             const wa = a.split(/[\s-]+/),
               wb = b.split(/[\s-]+/),
               sub =
@@ -5803,12 +5802,12 @@
           } else h += `<div class="cfDvB"><button data-nesc="${d.idx}">É outro cliente</button></div>`;
           h += `</div>`;
         }
-        return h + (typeof iaNovoProdutos === "function" ? iaNovoProdutos(c) : "");
+        return h + (typeof novoNomesHtml === "function" ? novoNomesHtml(c) : "") + (typeof iaNovoProdutos === "function" ? iaNovoProdutos(c) : "");
       }
       // antes de confirmar o cliente: só um aviso curto (uma coisa por vez)
       function novoExtrasDepois(c) {
-        const n = confDuvs.filter((d) => sem(d.cliente || "").trim() === sem(c.nome).trim()).length;
-        return n ? `<div class="mut cfDepois">Depois de escolher este cliente, tem ${n === 1 ? "1 linha" : n + " linhas"} para conferir.</div>` : "";
+        const n = confDuvs.filter((d) => sem(d.cliente || "").trim() === sem(c.nome).trim()).length + (typeof novoNomesHtml === "function" ? (novoNomesHtml(c).match(/class="cfDv"/g) || []).length : 0);
+        return n ? `<div class="mut cfDepois">Depois de escolher este cliente, falta conferir ${n === 1 ? "1 item" : n + " itens"}.</div>` : "";
       }
       // a linha passa a ser o cabeçalho do cliente escolhido (e o pedido se divide em dois clientes)
       function novoLinhaCliente(idx, nome) {
@@ -5822,8 +5821,32 @@
         toast("Agora são clientes separados");
       }
       $("confCli").addEventListener("click", (e) => {
-        const b = e.target.closest("button[data-nesc],button[data-ncl],button[data-nclnovo],button[data-nia],button[data-ia]");
+        const b = e.target.closest("button[data-nesc],button[data-ncl],button[data-nclnovo],button[data-nia],button[data-ia],button[data-nprod],button[data-nout],button[data-nnovo]");
         if (!b) return;
+        if (b.dataset.nprod !== undefined) {
+          novoTrocarProduto(b.dataset.nprod, b.dataset.npara);
+          if (b.dataset.nlembra) {
+            salvarApelido(b.dataset.nprod.toLowerCase(), b.dataset.npara);
+            salvarMed();
+          }
+          render();
+          toast(`Corrigido: ${b.dataset.nprod} → ${b.dataset.npara}`);
+          return;
+        }
+        if (b.dataset.nout !== undefined) {
+          for (const o of JSON.parse(b.dataset.nops)) DIF.push(sem(b.dataset.nout).trim() + "|" + o);
+          DIF.push(sem(b.dataset.nout).trim() + "|#novo"); // é outro produto: não pergunta de novo
+          salvarMed();
+          render();
+          return;
+        }
+        if (b.dataset.nnovo !== undefined) {
+          DIF.push(sem(b.dataset.nnovo).trim() + "|#novo");
+          salvarMed();
+          render();
+          toast("Ok, produto novo");
+          return;
+        }
         if (b.dataset.nesc !== undefined) {
           confEscolha.add(+b.dataset.nesc);
           render();
@@ -8743,9 +8766,29 @@
           return [i, prox === undefined ? n - 1 : prox - 1];
         });
       }
+      // cliente sem nenhum item na lista (ex.: só o nome): sai sozinho, se ninguém estiver escrevendo
+      let edLimpando = false;
+      function edLimparVazios() {
+        if (edLimpando || !ultimaCl || [$("txt"), $("novo")].includes(document.activeElement)) return;
+        const duvs = typeof ultimaDuv !== "undefined" && ultimaDuv ? ultimaDuv : [];
+        const vazios = [...ultimaCl.values()].filter(
+          (c) => !c.itens.length && !(c.obs && c.obs.length) && (c.hs || []).length && !duvs.some((d) => sem(d.cliente || "").trim() === sem(c.nome).trim()), // linha com dúvida não é "vazio"
+        );
+        if (!vazios.length) return;
+        const L = edLinhas();
+        for (const c of vazios) for (const [a, b] of edBlocos(c)) for (let i = a; i <= b; i++) L[i] = null;
+        edLimpando = true;
+        setTimeout(() => {
+          $("txt").value = L.filter((x) => x !== null).join("\n");
+          edLimpando = false;
+          render();
+          toast(vazios.length === 1 ? `${vazios[0].nome} saiu da lista (sem itens)` : `${vazios.length} clientes sem itens saíram da lista`);
+        }, 0);
+      }
       function renderEd() {
         const box = $("edCli");
         if (!box) return;
+        edLimparVazios();
         if (box.contains(document.activeElement) && document.activeElement.matches("input,select")) {
           edDepois = true;
           return;
@@ -8853,6 +8896,14 @@
             const row = e.target.closest(".edI"),
               L = edLinhas();
             L[+row.dataset.i] = null;
+            if (c.itens.length <= 1) {
+              // era o último item: o cliente sai da lista junto
+              for (const [a, b] of edBlocos(c)) for (let i = a; i <= b; i++) L[i] = null;
+              ED_ABERTO = "";
+              edGravar(L);
+              toast(`${c.nome} saiu da lista (não tinha mais itens)`);
+              return;
+            }
             edGravar(L);
             toast("Item tirado");
             return;
@@ -8996,6 +9047,125 @@
         return true;
       }
 
+      // =====================================================================
+      // Nomes conferidos pelo estoque
+      //   O estoque (mais medidas e apelidos) é a referência: produto da lista que não está nele é
+      //   comparado com ele. "abobora" com várias abóboras no estoque -> "qual abóbora é?";
+      //   "cenora" -> "parece ser cenoura"; nada parecido -> "não está no estoque: é produto novo?".
+      //   A comparação lista com lista só vale quando os dois nomes não estão no estoque.
+      // =====================================================================
+      const catalogoNomes = () => iaProdutos(); // Map(nome sem acento -> nome)
+      const novoOk = (k) => DIF.includes(k + "|#novo"); // "É produto novo": não pergunta mais
+      function distNomeEst(x, y) {
+        let d = Array.from({ length: y.length + 1 }, (_, j) => j);
+        for (let i = 1; i <= x.length; i++) {
+          let ant = d[0];
+          d[0] = i;
+          for (let j = 1; j <= y.length; j++) {
+            const t = d[j];
+            d[j] = Math.min(d[j] + 1, d[j - 1] + 1, ant + (x[i - 1] === y[j - 1] ? 0 : 1));
+            ant = t;
+          }
+        }
+        return d[y.length];
+      }
+      // um produto (nome sem acento) que não está no estoque: {gen: [...], tip: nome|null}
+      function conferirNome(k, cat) {
+        cat = cat || catalogoNomes();
+        k = sem(k).trim();
+        // está no estoque: nome conferido. (Medida ou apelido sozinhos não bastam: "pepino" com medida
+        // cadastrada continua perguntando "qual pepino é?" se o estoque tem japonês e rubi)
+        const noEstoque = Object.values(ES).some((e) => e && sem(e.n).trim() === k);
+        if (!k || noEstoque || (typeof COMBOS !== "undefined" && COMBOS[k])) return null;
+        const wk = k.split(/[\s-]+/).filter(Boolean),
+          dif = (n) => DIF.includes(k + "|" + n) || DIF.includes(n + "|" + k),
+          gen = [],
+          lim = (x) => x.replace(/[^\p{L}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim();
+        let tip = null,
+          melhor = 99;
+        for (const [n, nome] of cat) {
+          if (n === k || dif(n)) continue;
+          const wn = n.split(/[\s-]+/).filter(Boolean);
+          if (wn.length > wk.length && wk.every((w) => wn.includes(w))) {
+            gen.push(nome); // "abobora" dentro de "abobora menina"
+            continue;
+          }
+          const a = lim(k),
+            b = lim(n),
+            menor = Math.min(a.length, b.length),
+            limite = Math.max(a.length, b.length) >= 9 ? 2 : 1;
+          if (menor < 4 || Math.abs(a.length - b.length) > limite) continue;
+          const d = a === b ? 0 : distNomeEst(a, b);
+          if (d <= limite && d < melhor) {
+            melhor = d;
+            tip = nome;
+          }
+        }
+        return { gen: gen.sort((x, y) => x.localeCompare(y, "pt-BR")), tip: gen.length || cat.has(k) ? null : tip, novo: !gen.length && !tip && !cat.has(k) && !novoOk(k) };
+      }
+      // para a lista: pares no formato do "É o mesmo produto?" + produtos fora do estoque
+      function parecidosEstoque(cl) {
+        const cat = catalogoNomes(),
+          vistos = new Set(),
+          pares = [],
+          fora = [];
+        if (cat.size < 5) return { pares, fora }; // estoque quase vazio: não tem com o que comparar
+        for (const c of cl.values())
+          for (const it of c.itens) {
+            const k = sem(it.produto).trim();
+            if (vistos.has(k)) continue;
+            vistos.add(k);
+            const r = conferirNome(k, cat);
+            if (!r) continue;
+            if (r.gen.length) for (const g of r.gen) pares.push([it.produto, g, "g"]);
+            else if (r.tip) pares.push([it.produto, r.tip, "t"]);
+            else if (r.novo) fora.push({ p: it.produto, cli: c.nome });
+          }
+        return { pares, fora };
+      }
+      // Novo pedido: o que conferir nos itens de um cliente (aparece no cartão "Falta conferir")
+      function novoNomesHtml(c) {
+        const cat = catalogoNomes();
+        if (cat.size < 5) return "";
+        const vistos = new Set();
+        let h = "";
+        for (const it of c.itens) {
+          const k = sem(it.produto).trim();
+          if (vistos.has(k)) continue;
+          vistos.add(k);
+          const r = conferirNome(k, cat);
+          if (!r) continue;
+          const p = esc(it.produto);
+          if (r.gen.length)
+            h +=
+              `<div class="cfDv"><div>“${p}”: qual ${p} é?</div><div class="cfDvB">` +
+              r.gen.map((g) => `<button data-nprod="${p}" data-npara="${esc(g)}">${esc(cap(g))}</button>`).join("") +
+              `<button data-nout="${p}" data-nops="${esc(JSON.stringify(r.gen.map((g) => sem(g).trim())))}">É outro</button></div></div>`;
+          else if (r.tip)
+            h += `<div class="cfDv"><div>“${p}” parece ser <b>${esc(r.tip)}</b> (do estoque).</div><div class="cfDvB"><button data-nprod="${p}" data-npara="${esc(r.tip)}">Corrigir</button><button data-nprod="${p}" data-npara="${esc(r.tip)}" data-nlembra="1">Corrigir e lembrar</button><button data-nout="${p}" data-nops="${esc(JSON.stringify([sem(r.tip).trim()]))}">São diferentes</button></div></div>`;
+          else if (r.novo)
+            h += `<div class="cfDv"><div>“${p}” não está no estoque. É produto novo?</div><div class="cfDvB"><button data-nnovo="${p}">É produto novo</button></div></div>`;
+        }
+        return h;
+      }
+      // troca o nome do produto no texto do Novo pedido (palavra inteira, sem ligar para acento e maiúscula)
+      function novoTrocarProduto(de, para) {
+        const base = (t) => [...t].map((ch) => ch.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().charAt(0) || ch).join(""),
+          alvo = base(de),
+          letra = (ch) => !!ch && /\p{L}/u.test(ch);
+        $("novo").value = linhas($("novo").value)
+          .map((l) => {
+            const b = base(l);
+            let i = b.indexOf(alvo);
+            while (i >= 0) {
+              if (!letra(b[i - 1]) && !letra(b[i + alvo.length])) return l.slice(0, i) + para + l.slice(i + alvo.length);
+              i = b.indexOf(alvo, i + 1);
+            }
+            return l;
+          })
+          .join("\n");
+      }
+
       function toast(m) {
         const t = $("toast");
         t.textContent = m;
@@ -9080,7 +9250,8 @@
         const caixas = L.rows.reduce((s, r) => s + (r.tab && bigU(r.p) !== "kg" ? liq(r).sug : 0), 0),
           pend = duv.length + L.pend.length,
           av = nomesParecidos(cl),
-          sug = parecidos(cl);
+          pEst = parecidosEstoque(cl),
+          sug = parecidos(cl).concat(pEst.pares);
         ultimaAv = av;
         pendN = pend;
         $("stats").innerHTML =
@@ -9202,6 +9373,16 @@
             ph += `<p>“${esc(x)}” parece ser “${esc(y)}”.<br><button class="chip" data-tc="${esc(x)}" data-tp="${esc(y)}">Corrigir</button><button class="chip" data-s="sim" data-ap="${esc(x)}" data-pr="${esc(y)}">Corrigir e lembrar</button><button class="chip" data-s="nao" data-ap="${esc(x)}" data-pr="${esc(y)}">São diferentes</button></p>`;
           if (ph) h += '<div class="box w"><h3>É o mesmo produto?</h3>' + ph + "</div>";
         }
+        if (pEst.fora.length)
+          h +=
+            '<div class="box w"><h3>Fora do estoque</h3>' +
+            pEst.fora
+              .map(
+                (x) =>
+                  `<p>“${esc(x.p)}” (${esc(x.cli)}) não está no estoque. É produto novo?<br><button class="chip" data-pnovo="${esc(x.p)}">É produto novo</button><button class="chip" data-pcorr="${esc(x.p)}" data-pcli="${esc(x.cli)}">Corrigir</button></p>`,
+              )
+              .join("") +
+            "</div>";
         $("pend").innerHTML = h;
         $("pend2").innerHTML = modoCli() === "precos" ? h : ""; // as mesmas dúvidas, na etapa 2
         const rl = L.rows.map((r) => ({ r, l: liq(r) })),
@@ -9759,9 +9940,23 @@
           toast("Corrigido só nesta linha: " + gl.dataset.gp);
           return;
         }
+        const pnv = e.target.closest("button[data-pnovo]");
+        if (pnv) {
+          DIF.push(sem(pnv.dataset.pnovo).trim() + "|#novo");
+          salvarMed();
+          render();
+          toast("Ok, produto novo");
+          return;
+        }
+        const pco = e.target.closest("button[data-pcorr]");
+        if (pco) {
+          abrirPedidoCliente(pco.dataset.pcli, pco.dataset.pcorr); // troca o nome no pedido do cliente
+          return;
+        }
         const go = e.target.closest("button[data-gout]");
         if (go) {
           for (const o of JSON.parse(go.dataset.gops)) DIF.push(sem(go.dataset.gout) + "|" + sem(o));
+          DIF.push(sem(go.dataset.gout).trim() + "|#novo"); // é outro produto: não pergunta de novo
           salvarMed();
           render();
           return;
@@ -9778,7 +9973,10 @@
           if (s.dataset.s === "sim") {
             salvarApelido(s.dataset.ap, s.dataset.pr);
             toast("Juntei “" + s.dataset.ap + "” em “" + s.dataset.pr + "”");
-          } else DIF.push(sem(s.dataset.ap) + "|" + sem(s.dataset.pr));
+          } else {
+            DIF.push(sem(s.dataset.ap) + "|" + sem(s.dataset.pr));
+            DIF.push(sem(s.dataset.ap).trim() + "|#novo");
+          }
           salvarMed();
           render();
           return;
@@ -10162,7 +10360,7 @@
         toast("Estoque zerado");
       };
       // Excluir: apaga todos os produtos do estoque (o histórico de movimentos fica)
-      $("esDel").onclick = () => {
+      ($("esDel") || {}).onclick = () => {
         const n = Object.keys(ES).length;
         if (!n) {
           toast("O estoque já está vazio");
