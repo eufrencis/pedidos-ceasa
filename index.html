@@ -2266,6 +2266,12 @@
         white-space: nowrap;
         overflow-wrap: normal;
       }
+      .fnMedBt {
+        margin: 8px 0 4px;
+      }
+      .fnMedBt button {
+        padding: 8px 16px;
+      }
       /* dia da lista, Fechar lista e entregas pendentes */
       #dlB {
         font-size: 12.5px;
@@ -2591,6 +2597,121 @@
       }
       .cpSemL button {
         padding: 6px 14px;
+      }
+      .fornBt {
+        padding: 8px 16px;
+        flex: none;
+      }
+      @media (max-width: 520px) {
+        .fnLk .cpDlL {
+          flex: 1 1 auto;
+        }
+        .fnLk .fornBt {
+          flex: 1 1 100%;
+        }
+      }
+      .cfDv {
+        margin: 8px 0;
+        padding: 8px 10px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        font-size: 13.5px;
+      }
+      .cfDvB {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 6px;
+      }
+      .cfDvB button {
+        padding: 6px 12px;
+      }
+      /* Pedidos da lista atual, por cliente */
+      #edCli {
+        margin-top: 6px;
+      }
+      .edC {
+        border-bottom: 1px solid var(--line);
+      }
+      .edH {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto 18px;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        padding: 12px 4px;
+        background: none;
+        border: 0;
+        border-radius: 0;
+        text-align: left;
+        color: inherit;
+        font: inherit;
+      }
+      .edH b {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .edSeta {
+        color: var(--mut);
+        text-align: center;
+      }
+      .edB {
+        padding: 0 0 12px;
+      }
+      .edI {
+        display: grid;
+        grid-template-columns: 58px 74px minmax(0, 1fr) 40px;
+        gap: 6px;
+        align-items: center;
+        padding: 4px 0;
+      }
+      .edI input,
+      .edI select {
+        min-width: 0;
+        width: 100%;
+      }
+      .edI .edQ {
+        text-align: right;
+      }
+      .edI .edX {
+        padding: 8px 0;
+      }
+      .edI.marca {
+        background: rgba(120, 200, 140, 0.14);
+        border-radius: 8px;
+      }
+      .edAv {
+        grid-column: 1 / -1;
+        font-size: 12px;
+      }
+      .edNovo {
+        grid-template-columns: 58px 74px minmax(0, 1fr) auto;
+        margin-top: 6px;
+        padding-top: 8px;
+        border-top: 1px dashed var(--line);
+      }
+      .edNovo .edAdd {
+        padding: 8px 10px;
+        white-space: nowrap;
+      }
+      .edAc {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .edAc select {
+        min-width: 0;
+      }
+      .edTxt {
+        margin-top: 10px;
+      }
+      .edTxt > summary {
+        font-size: 13px;
+        color: var(--mut);
+        cursor: pointer;
+        padding: 6px 0;
       }
 </style>
   </head>
@@ -3365,13 +3486,17 @@
               continua na mesma lista até Fechar lista (etapa 5) ou Descartar lista.
             </p>
           </div>
-          <details class="card" open>
-            <summary>Pedidos da lista atual (editar)</summary>
-            <textarea
-              id="txt"
-              spellcheck="false"
-              placeholder="Os pedidos salvos aparecem aqui. Você pode corrigir o texto."
-            ></textarea>
+          <details class="card" open id="pedDet">
+            <summary>Pedidos da lista atual</summary>
+            <div id="edCli"></div>
+            <details class="edTxt">
+              <summary>Editar como texto</summary>
+              <textarea
+                id="txt"
+                spellcheck="false"
+                placeholder="Os pedidos salvos aparecem aqui. Você pode corrigir o texto."
+              ></textarea>
+            </details>
           </details>
         </section>
         <section>
@@ -3426,7 +3551,7 @@
                 </li>
                 <li>Toque em <b>Fechar este fornecedor</b>.</li>
               </ol>
-              <div class="fnLk"><label class="cpDlL">Da lista de <select id="cpDl" aria-label="Esta compra é da lista de qual dia"></select></label><button id="fornAbrir" type="button" class="lnkB">Ver fornecedores cadastrados</button></div>
+              <div class="fnLk"><label class="cpDlL">Da lista de <select id="cpDl" aria-label="Esta compra é da lista de qual dia"></select></label><button id="fornAbrir" type="button" class="fornBt">Fornecedores</button></div>
               <div class="add">
                 <input id="cpC" placeholder="Quem comprou (ex: João)" /><input
                   id="cpF"
@@ -4063,6 +4188,7 @@
         c.itens.push({
           produto: prod,
           lin: l, // a linha como foi lida (para corrigir só ela)
+          idx, // número da linha no texto
           qtd: q,
           un,
           obs: ob.join(", "),
@@ -4108,6 +4234,7 @@
             const k = sem(l).trim();
             if (!cl.has(k)) cl.set(k, { nome: l, itens: [], obs: [] });
             at = cl.get(k);
+            (at.hs || (at.hs = [])).push(i); // linha do cabeçalho
             return;
           }
           const l2 = at && !QTD.test(l) ? inv(l) : l;
@@ -4128,6 +4255,7 @@
             const k = sem(l).trim();
             if (!cl.has(k)) cl.set(k, { nome: l, itens: [], obs: [] });
             at = cl.get(k);
+            (at.hs || (at.hs = [])).push(i);
           } else if (at) {
             if (at.itens.length) {
               const u = at.itens[at.itens.length - 1];
@@ -5547,6 +5675,8 @@
 
       // confirmações do texto que está no "Novo pedido": nome na mensagem (normalizado) -> nome do cadastro
       const confNovo = new Map();
+      // nome que estava escrito antes de escolher o cliente (para "Trocar" voltar o texto): nomeK(novo) -> escrito
+      const confOrig = new Map();
       const resumoItens = (c) => {
         const its = itensCli(c),
           duv = its.filter((x) => x.av).length;
@@ -5557,9 +5687,78 @@
             .join(" · ") + (duv ? ` · ${duv} dúvida${duv > 1 ? "s" : ""} de unidade` : "")
         );
       };
+      // linhas do Novo pedido que o app não entendeu (ex.: "jade - leiliane 55", que era outro cliente):
+      // aparecem dentro do cartão do cliente, com "É outro cliente" para escolher qual é
+      let confDuvs = [];
+      const confEscolha = new Set(); // linhas em que tocaram "É outro cliente" (mostra a escolha)
+      function novoExtras(c) {
+        const L = linhas($("novo").value);
+        let h = "";
+        for (const d of confDuvs) {
+          if (sem(d.cliente || "").trim() !== sem(c.nome).trim()) continue;
+          const orig = sepLimpo(String(L[d.idx] || "").replace(/\u200e/g, "").replace(/\*/g, "").trim()) || d.linha,
+            ia = typeof iaLinhaCliente === "function" && iaLinhaCliente(orig);
+          h += `<div class="cfDv"><div>Linha não entendida: “${esc(orig)}” <small class="mut">(${esc(d.motivo)})</small>${ia ? '<br><span class="mut">A IA acha que é outro cliente.</span>' : ""}</div>`;
+          if (confEscolha.has(d.idx)) {
+            const m = cliMesmo(orig),
+              par = [...new Set([...(m ? [m.nome] : []), ...cliParecidos(orig)])],
+              outros = nomesCadastro()
+                .map((n) => `<option value="${esc(n)}">${esc(n)}</option>`)
+                .join("");
+            h +=
+              `<div class="mut" style="margin-top:6px">Qual cliente é?</div>` +
+              (par.length ? `<div class="cfParL">${par.map((n) => `<button data-ncl="${d.idx}" data-nome="${esc(n)}">${esc(n)}</button>`).join("")}</div>` : "") +
+              `<div class="cfAc" style="margin-top:6px"><button data-nclnovo="${d.idx}" data-nome="${esc(orig)}">Cadastrar como novo</button>` +
+              (outros ? `<select data-nclsel="${d.idx}" aria-label="Escolher o cliente"><option value="">Outro cliente…</option>${outros}</select>` : "") +
+              `</div>`;
+          } else h += `<div class="cfDvB"><button data-nesc="${d.idx}">É outro cliente</button></div>`;
+          h += `</div>`;
+        }
+        return h + (typeof iaNovoProdutos === "function" ? iaNovoProdutos(c) : "");
+      }
+      // a linha passa a ser o cabeçalho do cliente escolhido (e o pedido se divide em dois clientes)
+      function novoLinhaCliente(idx, nome) {
+        const L = linhas($("novo").value);
+        if (L[idx] == null || !nome) return;
+        L[idx] = nome;
+        $("novo").value = L.join("\n");
+        confEscolha.clear();
+        if (confirmado(nome)) confNovo.set(nomeK(nome), nome); // escolheu do cadastro: já fica confirmado
+        render();
+        toast("Agora são clientes separados");
+      }
+      $("confCli").addEventListener("click", (e) => {
+        const b = e.target.closest("button[data-nesc],button[data-ncl],button[data-nclnovo],button[data-nia],button[data-ia]");
+        if (!b) return;
+        if (b.dataset.nesc !== undefined) {
+          confEscolha.add(+b.dataset.nesc);
+          render();
+        } else if (b.dataset.ncl !== undefined) novoLinhaCliente(+b.dataset.ncl, b.dataset.nome);
+        else if (b.dataset.nclnovo !== undefined) {
+          if (!pode("editar", "clientes")) return toast("Você não tem permissão para cadastrar clientes");
+          novoLinhaCliente(+b.dataset.nclnovo, cadastrar(b.dataset.nome));
+        } else if (b.dataset.nia === "aqui") {
+          // corrigir o nome do produto só neste pedido novo (no texto)
+          const g = iaLer(),
+            s2 = g[b.dataset.id],
+            x = iaCands.find((y) => y.id === b.dataset.id);
+          if (!s2 || !x || !x.prod) return;
+          const re = new RegExp("(^|[^\\p{L}])" + x.prod.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\p{L}])", "giu");
+          $("novo").value = $("novo").value.replace(re, "$1" + s2.produto);
+          s2.feito = true;
+          iaGravar(g);
+          render();
+          toast(`Corrigido: ${x.prod} → ${s2.produto}`);
+        } else acaoIa(b);
+      });
+      $("confCli").addEventListener("change", (e) => {
+        const sl = e.target.closest("select[data-nclsel]");
+        if (sl && sl.value) novoLinhaCliente(+sl.dataset.nclsel, sl.value);
+      });
       // cartão de um cliente para confirmar; alvo = nome oficial já confirmado (ou "")
       function cartaoConf(c, alvo) {
         const msg = esc(c.nome),
+          escrito = esc(confOrig.get(cliK(c)) || c.nome), // o que veio na mensagem, mesmo depois de trocar no texto
           k = esc(cliK(c)),
           outros = nomesCadastro()
             .map((n) => `<option value="${esc(n)}">${esc(n)}</option>`)
@@ -5569,8 +5768,9 @@
             : "";
         if (alvo)
           return (
-            `<div class="cf ok" data-k="${k}" data-msg="${msg}"><div class="cfTop"><span class="mut">Na mensagem: ${msg}</span><span class="selo hoje">confirmado</span></div>` +
+            `<div class="cf ok" data-k="${k}" data-msg="${msg}"><div class="cfTop"><span class="mut">Na mensagem: ${escrito}</span><span class="selo hoje">confirmado</span></div>` +
             `<b>${esc(alvo)}</b><div class="mut cfIt">${esc(resumoItens(c))}</div>` +
+            novoExtras(c) +
             `<button data-a="trocar" class="lnk">Trocar</button></div>`
           );
         const sug = cliPorNome(c.nome) || cliMesmo(c.nome); // mesmo nome, até com espaço diferente
@@ -5578,11 +5778,13 @@
           return (
             `<div class="cf" data-k="${k}" data-msg="${msg}"><span class="mut">Na mensagem: ${msg}</span>` +
             `<div class="cfQ">É o cliente <b>${esc(sug.nome)}</b>?</div><div class="mut cfIt">${esc(resumoItens(c))}</div>` +
+            novoExtras(c) +
             `<div class="cfAc"><button data-a="conf" data-nome="${esc(sug.nome)}" class="pri">Confirmar</button>${sel}</div></div>`
           );
         return (
           `<div class="cf" data-k="${k}" data-msg="${msg}"><div class="cfTop"><span class="mut">Na mensagem: ${msg}</span><span class="selo sem">cliente novo</span></div>` +
           `<input class="cfNome" value="${msg}" aria-label="Nome do cliente para cadastrar"><div class="mut cfIt">${esc(resumoItens(c))}</div>` +
+          novoExtras(c) +
           iaDicaCliente(c) + // sugestão da IA (se houver): "Parece ser Jade - ECONOMIA"
           (() => {
             // já tem cliente com nome parecido: mostra antes de cadastrar outro
@@ -5599,7 +5801,9 @@
       // painel embaixo do "Novo pedido" (chamado no render)
       function renderConf() {
         const t = $("novo").value;
-        const cls = t.trim() ? [...parse(t).cl.values()] : [];
+        const pn = t.trim() ? parse(t) : { cl: new Map(), duv: [] },
+          cls = [...pn.cl.values()];
+        confDuvs = pn.duv;
         const ks = new Set(cls.map(cliK));
         for (const k of [...confNovo.keys()]) if (!ks.has(k) || !confirmado(confNovo.get(k))) confNovo.delete(k);
         const n = cls.filter((c) => confNovo.has(cliK(c))).length,
@@ -5622,6 +5826,7 @@
           if (alvo && alvo !== c.nome) trocarNomeNovo(c.nome, alvo);
         }
         confNovo.clear();
+        confOrig.clear();
       }
       // renomeia só no "Novo pedido" (renomearCliente mexe também na lista)
       function trocarNomeNovo(de, para) {
@@ -5660,6 +5865,11 @@
           }
         } else if (a === "trocar") {
           confNovo.delete(k);
+          // o nome tinha sido trocado no texto: volta ao que estava escrito
+          if (!naLista && confOrig.has(k)) {
+            trocarNomeNovo(msg, confOrig.get(k));
+            confOrig.delete(k);
+          }
           render();
           return;
         }
@@ -5668,6 +5878,14 @@
           // cliente da lista atual: passa a usar o nome do cadastro
           if (nomeK(alvo) !== k || alvo !== msg) renomearCliente(msg, alvo);
           toast(`${alvo}: confirmado`);
+        } else if (nomeK(alvo) !== k || alvo !== msg) {
+          // troca também no texto do Novo pedido, para o escrito bater com o cliente escolhido
+          trocarNomeNovo(msg, alvo);
+          const k2 = nomeK(alvo);
+          confOrig.set(k2, confOrig.get(k) || msg);
+          confOrig.delete(k);
+          confNovo.delete(k);
+          confNovo.set(k2, alvo);
         } else confNovo.set(k, alvo);
         render();
         // confirmar só confirma o cliente: o pedido continua na caixa (dá para terminar de escrever)
@@ -5860,8 +6078,9 @@
           const conhecido = d.produto && (cat.has(sem(d.produto).trim()) || doSistema.has(sem(d.produto).trim()));
           if (conhecido) continue; // "3 abobrinha" sem unidade: a IA não sabe a unidade
           // vai a linha como o cliente escreveu (não a versão "virada" pelo app, que põe o número na frente)
-          const orig = linhaOriginal(d.idx) || d.linha;
-          out.set("l|" + sem(orig).trim(), { id: "l|" + sem(orig).trim(), t: orig, prod: d.produto || "", cli: d.cliente, lin: d.linha });
+          const orig = linhaOriginal(d.idx) || d.linha,
+            nTxt = linhas($("txt").value).length;
+          out.set("l|" + sem(orig).trim(), { id: "l|" + sem(orig).trim(), t: orig, prod: d.produto || "", cli: d.cliente, lin: d.linha, novo: d.idx >= nTxt, ni: d.idx - nTxt });
         }
         // produtos que o app nunca viu
         for (const c of cl.values())
@@ -5869,14 +6088,16 @@
             const k = sem(it.produto).trim();
             if (!k || cat.has(k) || doSistema.has(k)) continue;
             const id = "p|" + k;
-            if (!out.has(id)) out.set(id, { id, t: it.produto, prod: it.produto, cli: c.nome });
+            // produto que só aparece no Novo pedido (ainda não salvo na lista)
+            const naLista = !!ultimaCl && [...ultimaCl.values()].some((y) => y.itens.some((z) => sem(z.produto).trim() === k));
+            if (!out.has(id)) out.set(id, { id, t: it.produto, prod: it.produto, cli: c.nome, novo: !naLista });
           }
         // clientes que não estão no Cadastro (só ajuda a achar o nome certo)
         if (nomesCadastro().length)
           for (const c of cl.values())
             if (!confirmado(c.nome)) {
               const id = "c|" + nomeK(c.nome);
-              out.set(id, { id, t: c.nome, cli: c.nome });
+              out.set(id, { id, t: c.nome, cli: c.nome, novo: !ultimaCl || !ultimaCl.has(nomeK(c.nome)) });
             }
         return [...out.values()];
       }
@@ -5954,7 +6175,7 @@
           itens = [];
         for (const x of iaCands) {
           const s = g[x.id];
-          if (!s || s.rej || s.feito) continue;
+          if (!s || s.rej || s.feito || x.novo) continue; // o do Novo pedido aparece no cartão dele
           const quem = x.cli ? `<b>${esc(x.cli)}</b>: ` : "";
           if (s.tipo === "produto" && x.prod && sem(x.prod).trim() !== sem(s.produto).trim())
             itens.push(
@@ -5983,6 +6204,31 @@
         return `<div class="box w ia"><h3>Sugestões da IA${itens.length ? " (" + itens.length + ")" : ""}</h3>${aviso}${itens.join("")}</div>`;
       }
 
+      // sugestões da IA de produto para um cliente do Novo pedido (aparecem dentro do cartão dele)
+      function iaNovoProdutos(c) {
+        const g = iaLer(),
+          dono = ehDono(),
+          out = [];
+        for (const x of iaCands) {
+          const s = g[x.id];
+          if (!x.novo || !s || s.rej || s.feito || s.tipo !== "produto" || !x.prod) continue;
+          if (sem(x.cli || "").trim() !== sem(c.nome).trim()) continue;
+          if (sem(x.prod).trim() === sem(s.produto).trim()) continue;
+          out.push(
+            `<div class="cfDv"><div>“${esc(x.prod)}” parece ser <b>${esc(s.produto)}</b>.</div>` +
+              (dono
+                ? `<div class="cfDvB"><button data-nia="aqui" data-id="${esc(x.id)}">Corrigir</button><button data-ia="ape" data-id="${esc(x.id)}">Corrigir e lembrar</button><button data-ia="nao" data-id="${esc(x.id)}">Não</button></div>`
+                : `<div class="mut">(o dono confirma)</div>`) +
+              `</div>`,
+          );
+        }
+        return out.join("");
+      }
+      // IA disse que a linha do Novo pedido é nome de cliente?
+      const iaLinhaCliente = (t) => {
+        const s = iaLer()["l|" + sem(t).trim()];
+        return !!(s && s.tipo === "cliente" && !s.rej);
+      };
       // dica da IA no cartão de "cliente novo" (Confirmar clientes)
       function iaDicaCliente(c) {
         const s = iaLer()["c|" + nomeK(c.nome)];
@@ -7053,21 +7299,33 @@
         if (ruins.length) h += `<h3 class="sub neg">Vendendo abaixo do custo</h3>` + ruins.map(linhaP).join("");
         // vendido sem nenhuma compra no período: o custo não entrou (esqueceu de lançar? compra do tio?)
         const nomeDe = (k) => k.slice(0, k.lastIndexOf("|"));
-        const semCusto0 = d.prods.filter((p) => p.vq > 0 && !p.cq).sort((a2, b2) => b2.vv - a2.vv),
-          // comprou o produto em outra unidade e não tem a medida para juntar (ex.: compra em cx, venda em bj)
-          outraU = (p) => d.prods.find((q) => q !== p && q.cq > 0 && nomeDe(q.k) === nomeDe(p.k)),
-          semMedida = semCusto0.filter(outraU),
-          semCusto = semCusto0.filter((p) => !outraU(p));
+        const semCusto0 = d.prods.filter((p) => p.vq > 0 && !p.cq).sort((a2, b2) => b2.vv - a2.vv);
+        // produto que aparece em mais de uma unidade (mesmo depois de usar as medidas): falta a medida
+        // ex.: comprado em cx e vendido em bj sem dizer quantas bj vêm na caixa
+        const porNome = {};
+        for (const p of d.prods) (porNome[nomeDe(p.k)] = porNome[nomeDe(p.k)] || []).push(p);
+        const semMedida = Object.values(porNome)
+          .filter((ps) => ps.length > 1 && ps.some((p) => p.vq > 0))
+          .map((ps) => ({
+            n: ps[0].n,
+            vend: ps.filter((p) => p.vq > 0).map((p) => un(p.u)),
+            comp: ps.filter((p) => p.cq > 0).map((p) => un(p.u)),
+            vv: ps.reduce((t, p) => t + p.vv, 0),
+          }))
+          .sort((a2, b2) => b2.vv - a2.vv);
+        const nomesSemMedida = new Set(semMedida.map((x) => sem(x.n)));
+        const semCusto = semCusto0.filter((p) => !nomesSemMedida.has(sem(p.n)));
         if (semMedida.length)
           h +=
-            `<h3 class="sub">Falta cadastrar a medida</h3>` +
-            `<p class="mut fnObs" style="margin:-4px 0 4px">Comprou numa unidade e vendeu em outra. Cadastre em Medidas quanto vem na embalagem para o custo entrar certo.</p>` +
+            `<h3 class="sub">Falta cadastrar a medida (${semMedida.length})</h3>` +
+            `<p class="mut fnObs" style="margin:-4px 0 4px">Esses produtos aparecem em mais de uma unidade. Cadastre em Medidas quanto vem na embalagem (ex.: 1 cx = 20 bj) para o lucro do produto sair certo.</p>` +
             semMedida
-              .map((p) => {
-                const q = outraU(p);
-                return `<div class="fnL fnLs"><span>${esc(cap(p.n))} <small class="mut">comprado em ${un(q.u)}, vendido em ${un(p.u)}</small></span><b>${brl(p.vv)}</b></div>`;
-              })
-              .join("");
+              .map(
+                (x) =>
+                  `<div class="fnL fnLs"><span>${esc(cap(x.n))} <small class="mut">${[x.comp.length ? "comprado em " + x.comp.join(" e ") : "", x.vend.length ? "vendido em " + x.vend.join(" e ") : ""].filter(Boolean).join(", ")}</small></span></div>`,
+              )
+              .join("") +
+            `<div class="fnMedBt"><button type="button" id="finIrMed">Abrir Medidas</button></div>`;
         if (semCusto.length)
           h +=
             `<h3 class="sub">Vendido sem compra no período</h3>` +
@@ -7133,6 +7391,10 @@
         const pcb = e.target.closest("[data-fpc]");
         if (pcb) {
           if (typeof abrirPC === "function") abrirPC(pcb.dataset.fpc);
+          return;
+        }
+        if (e.target.closest("#finIrMed")) {
+          aba("med");
           return;
         }
         const desdeEl = e.target.closest("#finDesdeTirar");
@@ -8079,9 +8341,10 @@
             const b = ev.target.closest("button[data-cli]");
             if (!b) return;
             d.close();
-            irParaCliente(b.dataset.cli);
+            abrirPedidoCliente(b.dataset.cli, d.dataset.nome || ""); // vai para o pedido dele (passo 1), já aberto
           });
         }
+        d.dataset.nome = nome;
         const D = caminhoDados(k),
           un = AB[u] || u,
           totPed = r2(D.pedidos.reduce((s0, x) => s0 + x.base, 0));
@@ -8347,6 +8610,204 @@
         const c = CONS.find((x) => x.id === +id),
           x = c && consClientesDe(c)[+i];
         if (x) pdfCliente(x.c, x.conta, "lista de " + consDia(c));
+      }
+
+      // =====================================================================
+      // Pedidos da lista atual, por cliente (passo 1)
+      //   Lista de clientes; tocando num, abrem os itens para mudar quantidade, unidade e produto,
+      //   tirar (✕) e acrescentar (+ Item). Dá para trocar o nome ou tirar o cliente da lista.
+      //   Tudo continua sendo o texto da lista (#txt): o editor só troca as linhas certas dele.
+      //   "Editar como texto" mostra a caixa de texto, para colar ou corrigir muita coisa de uma vez.
+      // =====================================================================
+      let ED_ABERTO = "", // cliente aberto (nomeK)
+        ED_MARCA = "", // produto a destacar (vindo do Falta comprar)
+        edDepois = false; // redesenhar quando sair do campo (não redesenha embaixo do dedo)
+      const edLinhas = () => linhas($("txt").value);
+      function edGravar(L) {
+        $("txt").value = L.filter((x) => x !== null).join("\n");
+        render();
+      }
+      const edItemTxt = (q, u, p) => `${fmt(q)} ${AB[u] || u} ${p}`;
+      // onde termina o bloco de cada cabeçalho (até o próximo cabeçalho de qualquer cliente)
+      function edBlocos(c) {
+        const todos = [];
+        for (const x of (ultimaCl || new Map()).values()) for (const i of x.hs || []) todos.push(i);
+        todos.sort((a, b) => a - b);
+        const n = edLinhas().length;
+        return (c.hs || []).map((i) => {
+          const prox = todos.find((j) => j > i);
+          return [i, prox === undefined ? n - 1 : prox - 1];
+        });
+      }
+      function renderEd() {
+        const box = $("edCli");
+        if (!box) return;
+        if (box.contains(document.activeElement) && document.activeElement.matches("input,select")) {
+          edDepois = true;
+          return;
+        }
+        const cls = [...(ultimaCl || new Map()).values()];
+        if (!cls.length) {
+          box.innerHTML = '<p class="mut">Nenhum pedido na lista ainda. Os pedidos salvos aparecem aqui, um cliente por linha.</p>';
+          return;
+        }
+        const ops = (u) => Object.keys(AB).map((x) => `<option value="${x}"${x === u ? " selected" : ""}>${AB[x]}</option>`).join("");
+        box.innerHTML = cls
+          .map((c) => {
+            const k = nomeK(c.nome),
+              aberto = ED_ABERTO === k,
+              n = c.itens.length;
+            let h =
+              `<div class="edC${aberto ? " ab" : ""}" data-k="${esc(k)}">` +
+              `<button type="button" class="edH" data-ek="${esc(k)}"><b>${esc(c.nome)}</b><span class="mut">${n} ${n === 1 ? "item" : "itens"}</span><span class="edSeta">${aberto ? "▾" : "›"}</span></button>`;
+            if (aberto) {
+              h +=
+                `<div class="edB">` +
+                c.itens
+                  .map(
+                    (it) =>
+                      `<div class="edI${ED_MARCA && sem(it.produto).trim() === sem(ED_MARCA).trim() ? " marca" : ""}" data-i="${it.idx}">` +
+                      `<input class="edQ" inputmode="decimal" value="${fmt(it.qtd)}" aria-label="Quantidade">` +
+                      `<select class="edU" aria-label="Unidade">${ops(it.un)}</select>` +
+                      `<input class="edP" value="${esc(it.produto)}" aria-label="Produto">` +
+                      `<button type="button" class="edX" aria-label="Tirar ${esc(it.produto)}">✕</button>` +
+                      (it.av ? `<div class="edAv mut">${esc(it.av)}</div>` : "") +
+                      `</div>`,
+                  )
+                  .join("") +
+                `<div class="edI edNovo"><input class="edQ" inputmode="decimal" placeholder="qtd" aria-label="Quantidade do item novo">` +
+                `<select class="edU" aria-label="Unidade do item novo">${ops("caixa")}</select>` +
+                `<input class="edP" placeholder="produto" aria-label="Produto novo">` +
+                `<button type="button" class="edAdd">+ Item</button></div>` +
+                `<div class="edAc">` +
+                (nomesCadastro().length
+                  ? `<select class="edRen" aria-label="Trocar o cliente"><option value="">Trocar cliente…</option>${nomesCadastro()
+                      .filter((x) => nomeK(x) !== k)
+                      .map((x) => `<option value="${esc(x)}">${esc(x)}</option>`)
+                      .join("")}</select>`
+                  : "") +
+                `<button type="button" class="edDel">Tirar da lista</button></div>` +
+                `</div>`;
+            }
+            return h + `</div>`;
+          })
+          .join("");
+      }
+      // tocar no cliente do "Falta comprar": abre o pedido dele aqui, com o produto destacado
+      function abrirPedidoCliente(nome, produto) {
+        ED_ABERTO = nomeK(nome);
+        ED_MARCA = produto || "";
+        aba("in");
+        const det = $("pedDet");
+        if (det) det.open = true;
+        renderEd();
+        setTimeout(() => {
+          const el = document.querySelector(`#edCli .edC[data-k="${CSS.escape(ED_ABERTO)}"]`);
+          if (el) el.scrollIntoView({ block: "start", behavior: "smooth" });
+        }, 60);
+        setTimeout(() => {
+          ED_MARCA = "";
+          document.querySelectorAll("#edCli .edI.marca").forEach((x) => x.classList.remove("marca"));
+        }, 4000);
+      }
+      const edCliDe = (el) => {
+        const k = el.closest(".edC") && el.closest(".edC").dataset.k;
+        return k && ultimaCl ? [...ultimaCl.values()].find((c) => nomeK(c.nome) === k) : null;
+      };
+      // muda uma linha de item a partir dos campos dela
+      function edAplicarItem(row) {
+        const idx = +row.dataset.i,
+          q = qtd(row.querySelector(".edQ").value),
+          u = row.querySelector(".edU").value,
+          p = row.querySelector(".edP").value.trim();
+        if (isNaN(q) || q <= 0 || !p) {
+          toast(!p ? "Escreva o produto" : "Quantidade inválida (para tirar o item, use o ✕)");
+          edDepois = true;
+          return;
+        }
+        const L = edLinhas();
+        if (L[idx] == null) return;
+        const novo = edItemTxt(q, u, p);
+        if (L[idx].trim() === novo) return;
+        L[idx] = novo;
+        edGravar(L);
+      }
+      function edIniciar() {
+        const box = $("edCli");
+        if (!box) return;
+        box.addEventListener("click", (e) => {
+          const h = e.target.closest(".edH");
+          if (h) {
+            ED_ABERTO = ED_ABERTO === h.dataset.ek ? "" : h.dataset.ek;
+            ED_MARCA = "";
+            renderEd();
+            return;
+          }
+          const c = edCliDe(e.target);
+          if (!c) return;
+          if (e.target.closest(".edX")) {
+            const row = e.target.closest(".edI"),
+              L = edLinhas();
+            L[+row.dataset.i] = null;
+            edGravar(L);
+            toast("Item tirado");
+            return;
+          }
+          if (e.target.closest(".edAdd")) {
+            const row = e.target.closest(".edI"),
+              q = qtd(row.querySelector(".edQ").value),
+              u = row.querySelector(".edU").value,
+              p = row.querySelector(".edP").value.trim();
+            if (isNaN(q) || q <= 0 || !p) {
+              toast("Escreva a quantidade e o produto");
+              return;
+            }
+            const L = edLinhas(),
+              bl = edBlocos(c),
+              fim = bl.length ? bl[bl.length - 1][1] : L.length - 1;
+            L.splice(fim + 1, 0, edItemTxt(q, u, p));
+            if (document.activeElement) document.activeElement.blur();
+            edGravar(L);
+            setTimeout(() => {
+              const n = document.querySelector(`#edCli .edC[data-k="${CSS.escape(nomeK(c.nome))}"] .edNovo .edQ`);
+              if (n) n.focus(); // pronto para o próximo item
+            }, 30);
+            return;
+          }
+          if (e.target.closest(".edDel")) {
+            if (!confirm(`Tirar ${c.nome} da lista?\n\nO pedido dele sai da lista atual (continua no Histórico da lista). O estoque não muda.`)) return;
+            const L = edLinhas();
+            for (const [a, b] of edBlocos(c)) for (let i = a; i <= b; i++) L[i] = null;
+            ED_ABERTO = "";
+            edGravar(L);
+            toast(c.nome + " saiu da lista");
+          }
+        });
+        box.addEventListener("change", (e) => {
+          const ren = e.target.closest(".edRen");
+          if (ren) {
+            const c = edCliDe(ren);
+            if (!c || !ren.value) return;
+            if (!confirm(`Trocar ${c.nome} por ${ren.value} nesta lista?`)) {
+              ren.value = "";
+              return;
+            }
+            renomearCliente(c.nome, ren.value);
+            ED_ABERTO = nomeK(ren.value);
+            render();
+            return;
+          }
+          const row = e.target.closest(".edI");
+          if (row && !row.classList.contains("edNovo")) edAplicarItem(row);
+        });
+        box.addEventListener("focusout", () =>
+          setTimeout(() => {
+            if (edDepois && !box.contains(document.activeElement)) {
+              edDepois = false;
+              renderEd();
+            }
+          }, 0),
+        );
       }
 
       function toast(m) {
@@ -8616,6 +9077,7 @@
         estoqueJuntarDepois();
         cpdPodar();
         cpdAcompanhar();
+        renderEd();
         abasArrumar();
         finAgendar();
         if ($("app").dataset.t === "fin" || $("app").dataset.d === "fin") renderFin();
@@ -8681,6 +9143,7 @@
         return true;
       }
       $("txt").addEventListener("input", render);
+      edIniciar();
       $("novo").addEventListener("input", render);
       $("salvar").onclick = () => {
         if (!$("novo").value.trim()) {
@@ -9271,7 +9734,7 @@
       function pendMap() {
         const m = new Map();
         for (const c of COMP)
-          if (c.st === "ag")
+          if (c.st === "ag" && compraDaLista(c))
             for (const x of c.its) {
               const r = rend(x.p);
               let u = x.u,
@@ -9746,6 +10209,10 @@
       // Reabrir um consolidado: devolve ao estoque o que foi descontado e traz a lista de volta para a Compra
       function reabrir(c) {
         const tem = lin().join("").trim();
+        if (tem) {
+          alert(`Não dá para reabrir "${c.nome}" agora: a lista de hoje está aberta.\n\nFeche ou descarte a lista atual antes de reabrir outra. Assim as entregas marcadas hoje não se perdem.`);
+          return;
+        }
         if (
           !confirm(
             'Reabrir "' +
@@ -10372,7 +10839,7 @@
         const cpNa = COMP.filter((c) => c.st === "ag" || compraDaLista(c)),
           cpAnt = COMP.filter((c) => !(c.st === "ag" || compraDaLista(c)));
         const linhaCp = (c) =>
-                  `<div class="sv" data-id="${c.id}"><div><b>${esc(cap(c.f))}</b> <span class="mut">· ${esc(cap(c.c) || "sem comprador")} · ${dtf(c.t)}${c.dl ? " · lista " + diaTxt(c.dl) : ""}</span><div class="mut">${c.its.map((x) => fmt(x.q) + " " + AB[x.u] + " " + esc(x.p)).join(" · ")}</div>${c.st === "ag" ? '<span class="wn">aguardando conferência</span>' : '<span class="ok">conferida</span>'}</div><div><button data-a="del">Apagar</button></div></div>`;
+                  `<div class="sv" data-id="${c.id}"><div><b>${esc(cap(c.f))}</b> <span class="mut">· ${esc(cap(c.c) || "sem comprador")} · ${dtf(c.t)}${c.dl ? " · lista " + diaTxt(c.dl) : ""}</span><div class="mut">${c.its.map((x) => fmt(x.q) + " " + AB[x.u] + " " + esc(x.p)).join(" · ")}</div>${c.st === "ag" ? '<span class="wn">aguardando conferência</span>' : '<span class="ok">conferida</span>'}</div>${c.st === "ag" || compraDaLista(c) ? `<div><button data-a="del">Apagar</button></div>` : ""}</div>`;
         $("cpL").innerHTML =
           (cpNa.length ? cpNa.slice(0, LIM.cp).map(linhaCp).join("") + mais("cp", cpNa.length) : '<p class="mut">Nenhuma compra registrada nesta lista ainda.</p>') +
           antesHtml("cpa", tituloAnterior("compras"), cpAnt.filter(compraDaAnterior), linhaCp);
@@ -10398,7 +10865,7 @@
               fimAnt = fim.filter((c) => !compraDaLista(c));
             const linhaCf = (c) => {
                   const dv = c.its.filter((x) => dif(x));
-                  return `<div class="sv"><label class="chk" style="align-self:flex-start;padding-top:3px"><input type="checkbox" class="pk" data-id="${c.id}"${SEL.has(c.id) ? " checked" : ""} aria-label="Marcar para o PDF"></label><div style="flex:1"><b>${esc(cap(c.f))}</b> <span class="mut">· conferida por ${esc(cap(c.por) || "-")} · ${dtf(c.tc || c.t)}</span><div>${dv.length ? dv.map((x) => `<span class="wn">${esc(x.p)}: ${(dif(x) < 0 ? "faltou " : "sobrou ") + fmt(Math.abs(dif(x))) + " " + AB[x.u]}</span>`).join(" · ") : '<span class="ok">tudo certo ✓</span>'}${c.obs ? `<div class="mut">${esc(c.obs)}</div>` : ""}${podePC() ? `<div class="mut">${pcResumo(c)}</div>` : ""}</div><span class="cfBt" style="align-self:center">${podePC() ? `<button data-pcp="${c.id}">Preços</button>` : ""}<button data-cr="${c.id}">Corrigir</button></span></div></div>`;
+                  return `<div class="sv"><label class="chk" style="align-self:flex-start;padding-top:3px"><input type="checkbox" class="pk" data-id="${c.id}"${SEL.has(c.id) ? " checked" : ""} aria-label="Marcar para o PDF"></label><div style="flex:1"><b>${esc(cap(c.f))}</b> <span class="mut">· conferida por ${esc(cap(c.por) || "-")} · ${dtf(c.tc || c.t)}</span><div>${dv.length ? dv.map((x) => `<span class="wn">${esc(x.p)}: ${(dif(x) < 0 ? "faltou " : "sobrou ") + fmt(Math.abs(dif(x))) + " " + AB[x.u]}</span>`).join(" · ") : '<span class="ok">tudo certo ✓</span>'}${c.obs ? `<div class="mut">${esc(c.obs)}</div>` : ""}${podePC() ? `<div class="mut">${pcResumo(c)}</div>` : ""}</div><span class="cfBt" style="align-self:center">${podePC() ? `<button data-pcp="${c.id}">Preços</button>` : ""}${compraDaLista(c) ? `<button data-cr="${c.id}">Corrigir</button>` : ""}</span></div></div>`;
             };
             return (
               (fimNa.length
@@ -10980,13 +11447,17 @@ Ele continua em "Falta comprar".`)) return;
             () => toast("Compra copiada"),
             () => prompt("Copie o texto:", t),
           );
+        } else if (c.st === "ok" && !podeFinEd()) {
+          toast("Só quem tem acesso ao Financeiro pode apagar uma compra já conferida");
+        } else if (c.st === "ok" && !compraDaLista(c)) {
+          toast("Compra de lista anterior não pode ser apagada");
         } else if (
           confirm(
             'Apagar a compra de "' +
               c.f +
               '"?' +
               (c.st === "ok"
-                ? " O estoque já lançado não muda."
+                ? "\n\nA compra sai do Financeiro: o custo dela deixa de contar. O estoque já lançado não muda."
                 : " Os itens voltam para a lista de compra."),
           )
         ) {
