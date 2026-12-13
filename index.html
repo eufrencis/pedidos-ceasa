@@ -2569,6 +2569,8 @@
         margin: 8px 0 10px;
         font-size: 13px;
       }
+      .cfParQ { font-size: 14px; }
+      .selo.iaS { font-size: 10px; padding: 1px 5px; margin-left: 4px; vertical-align: middle; opacity: 0.8; }
       .cfParL {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
@@ -5985,18 +5987,46 @@
         return (
           `<div class="cf" data-k="${k}" data-msg="${msg}"><div class="cfTop"><span class="mut">Na mensagem: ${msg}</span><span class="selo sem">cliente novo</span></div>` +
           `<input class="cfNome" value="${msg}" aria-label="Nome do cliente para cadastrar"><div class="mut cfIt">${esc(resumoItens(c))}</div>` +
-          iaDicaCliente(c) + // sugestão da IA (se houver): "Parece ser Jade - ECONOMIA"
-          (() => {
-            // já tem cliente com nome parecido: mostra antes de cadastrar outro
-            const par = cliParecidos(c.nome);
-            return par.length
-              ? `<div class="cfPar"><div class="mut">Já tem cliente com nome parecido. Se for um destes, toque nele:</div>` +
-                `<div class="cfParL">${par.map((n) => `<button data-a="conf" data-nome="${esc(n)}">${esc(n)}</button>`).join("")}</div></div>`
-              : "";
-          })() +
+          cliSugestaoHtml(c) + // "Parece ser X": nomes parecidos do Cadastro e a sugestão da IA, numa caixa só
           `<div class="cfAc"><button data-a="cad" class="pri">Cadastrar e confirmar</button>${sel}</div>` +
           novoExtrasDepois(c) +
           `</div>`
+        );
+      }
+
+      // Cliente novo: "Parece ser X". Junta numa caixa só o que o sistema achou (nomes parecidos do
+      // Cadastro) e o que a IA sugeriu, sem repetir. A opção da IA vem primeiro, com um selo "IA".
+      // Quem não tem "Confirmar sugestões da IA" vê a sugestão que veio só da IA, mas sem o botão.
+      function cliSugestaoHtml(c) {
+        const par = cliParecidos(c.nome),
+          ia = typeof iaClienteSug === "function" ? iaClienteSug(c) : "",
+          podeIa = typeof ehDono === "function" && ehDono(),
+          ops = [];
+        if (ia) ops.push(ia);
+        for (const n of par) if (!ia || nomeK(n) !== nomeK(ia)) ops.push(n);
+        if (!ops.length) return "";
+        const selo = '<span class="selo iaS">IA</span>',
+          soIa = (n) => ia && nomeK(n) === nomeK(ia) && !par.some((x) => nomeK(x) === nomeK(ia));
+        if (ops.length === 1) {
+          const n = ops[0];
+          return (
+            `<div class="cfPar"><div class="cfParQ">Parece ser <b>${esc(n)}</b>${ia ? " " + selo : ""}</div>` +
+            (soIa(n) && !podeIa
+              ? `<div class="mut">(quem tem permissão confirma)</div>`
+              : `<div class="cfParL"><button data-a="conf" data-nome="${esc(n)}">Sim, é ${esc(n)}</button></div>`) +
+            `</div>`
+          );
+        }
+        return (
+          `<div class="cfPar"><div class="cfParQ">Parece ser um destes clientes:</div><div class="cfParL">` +
+          ops
+            .map((n) =>
+              soIa(n) && !podeIa
+                ? `<span class="mut">${esc(n)} ${selo} (quem tem permissão confirma)</span>`
+                : `<button data-a="conf" data-nome="${esc(n)}">${esc(n)}${ia && nomeK(n) === nomeK(ia) ? " " + selo : ""}</button>`,
+            )
+            .join("") +
+          `</div></div>`
         );
       }
 
@@ -6305,7 +6335,8 @@
         // clientes que não estão no Cadastro (só ajuda a achar o nome certo)
         if (nomesCadastro().length)
           for (const c of cl.values())
-            if (!confirmado(c.nome)) {
+            // um único nome parecido no Cadastro: o sistema já sabe ("Parece ser Celiano"), não precisa da IA
+            if (!confirmado(c.nome) && !(typeof cliParecidos === "function" && cliParecidos(c.nome).length === 1)) {
               const id = "c|" + nomeK(c.nome);
               out.set(id, { id, t: c.nome, cli: c.nome, novo: !ultimaCl || !ultimaCl.has(nomeK(c.nome)) });
             }
@@ -6460,7 +6491,12 @@
         const s = iaLer()["l|" + sem(t).trim()];
         return !!(s && s.tipo === "cliente" && !s.rej);
       };
-      // dica da IA no cartão de "cliente novo" (Confirmar clientes)
+      // nome do Cadastro que a IA sugeriu para um cliente novo ("" se nenhum); a tela é montada em cliSugestaoHtml
+      function iaClienteSug(c) {
+        const s = iaLer()["c|" + nomeK(c.nome)];
+        return s && !s.rej && s.tipo === "cadastrado" && cliPorNome(s.cliente) ? cliPorNome(s.cliente).nome : "";
+      }
+      // (antigo) dica da IA no cartão de "cliente novo"
       function iaDicaCliente(c) {
         const s = iaLer()["c|" + nomeK(c.nome)];
         if (!s || s.rej || s.tipo !== "cadastrado" || !cliPorNome(s.cliente)) return "";
