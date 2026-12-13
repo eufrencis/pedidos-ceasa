@@ -2807,6 +2807,11 @@
       .sairOp button { min-height: 44px; }
       .ccPr, .ccPrE { font: inherit; font-size: 13px; padding: 4px 10px; min-height: 0; border-radius: 6px; }
       .ccPrE { background: none; border: 0; padding: 0; text-decoration: underline dotted; color: inherit; }
+      #semPedTx { display: none; margin: 0; }
+      .semPed #semPedTx { display: block; }
+      .semPed #novo, .semPed #salvar, .semPed #colar, .semPed #confCli, .semPed .p-in > .card > .hint { display: none; }
+      .semPed #pend button { display: none; }
+      .edLer { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line, #2a332d); }
 </style>
   </head>
   <body>
@@ -3426,6 +3431,11 @@
             if (b) b.style.display = ok ? "" : "none";
           }
         }
+        // "Lançar e editar pedidos" = não: some a caixa do Novo pedido e a lista fica só para ver
+        const semPed = !podeP("pedidos");
+        document.documentElement.classList.toggle("semPed", semPed);
+        const tx = document.getElementById("txt");
+        if (tx) tx.readOnly = semPed;
         const quem = document.getElementById("sairQuem");
         if (quem) quem.textContent = "Entrou como " + u.nome + ".";
         const st = document.getElementById("sairTodos"),
@@ -3461,8 +3471,13 @@
         gBtn().textContent = "Entrar";
         gBtn().onclick = entrar;
         gBtn().disabled = false;
-        gErr().textContent = msg || "";
-        if (!gNome().value) gNome().value = disco.get(KN) || "";
+        let saiu = "";
+        try {
+          saiu = sessionStorage.getItem("ceasa-saiu") || "";
+          sessionStorage.removeItem("ceasa-saiu");
+        } catch (e) {}
+        gErr().textContent = msg || saiu;
+        if (!gNome().value && !saiu) gNome().value = disco.get(KN) || ""; // depois de Sair, o nome começa vazio
         setTimeout(() => (gNome().value ? gPw() : gNome()).focus(), 50);
       }
       function carregando(msg) {
@@ -3526,10 +3541,15 @@
             return;
           }
         }
-        const d = document.getElementById("dlg");
-        if (d && d.open) d.close();
-        gNome().value = "";
-        pedirSenha("Você saiu. Entre com seu login e senha.");
+        Nuvem.token = null; // apaga o login deste aparelho
+        sairRecarregar("Você saiu. Entre com seu login e senha.");
+      }
+      // recarrega a página depois de sair: nada de quem saiu fica na memória do navegador
+      function sairRecarregar(msg) {
+        try {
+          sessionStorage.setItem("ceasa-saiu", msg);
+        } catch (e) {}
+        location.reload();
       }
       async function sairDeTodos() {
         if (!confirm("Sair de todos os aparelhos?\n\nTodos os celulares e computadores, inclusive este, vão pedir login e senha de novo. Nada é apagado.")) return;
@@ -3542,10 +3562,8 @@
             return;
           }
         }
-        const d = document.getElementById("dlg");
-        if (d && d.open) d.close();
-        gNome().value = "";
-        pedirSenha("Todos os aparelhos foram desconectados. Entre de novo com seu login e senha.");
+        Nuvem.token = null;
+        sairRecarregar("Todos os aparelhos foram desconectados. Entre de novo com seu login e senha.");
       }
       async function abrirComToken() {
         carregando("Carregando…");
@@ -3622,6 +3640,7 @@
               ><button id="colar">Colar pedido</button>
             </div>
             <div id="confCli" aria-live="polite"></div>
+            <p id="semPedTx" class="mut">Você não tem permissão para lançar pedidos. Os pedidos da lista aparecem abaixo, só para ver.</p>
             <p class="hint">
               Ao colar, confirme cada cliente. Depois, ao salvar, o pedido entra
               na lista atual e esta caixa fica limpa para o próximo. Tudo
@@ -5875,7 +5894,7 @@
         toast("Agora são clientes separados");
       }
       $("confCli").addEventListener("click", (e) => {
-        const b = e.target.closest("button[data-nesc],button[data-ncl],button[data-nclnovo],button[data-nia],button[data-ia],button[data-nprod],button[data-nout],button[data-nnovo]");
+        const b = e.target.closest("button[data-nesc],button[data-ncl],button[data-nclnovo],button[data-nia],button[data-ia],button[data-nprod],button[data-nout],button[data-ngl],button[data-nnovo]");
         if (!b) return;
         if (b.dataset.nprod !== undefined) {
           novoTrocarProduto(b.dataset.nprod, b.dataset.npara);
@@ -5885,6 +5904,12 @@
           }
           render();
           toast(`Corrigido: ${b.dataset.nprod} → ${b.dataset.npara}`);
+          return;
+        }
+        if (b.dataset.ngl !== undefined) {
+          PD[b.dataset.ngl] = "out"; // "É outro" no Novo pedido: só esta linha
+          lset(K.pd, JSON.stringify(PD));
+          render();
           return;
         }
         if (b.dataset.nout !== undefined) {
@@ -8931,7 +8956,9 @@
       function renderEd() {
         const box = $("edCli");
         if (!box) return;
-        edLimparVazios();
+        // sem "Lançar e editar pedidos": a lista aparece só para ver (sem campos nem botões)
+        const so = typeof podeP === "function" && !podeP("pedidos");
+        if (!so) edLimparVazios();
         if (box.contains(document.activeElement) && document.activeElement.matches("input,select")) {
           edDepois = true;
           return;
@@ -8950,7 +8977,14 @@
             let h =
               `<div class="edC${aberto ? " ab" : ""}" data-k="${esc(k)}">` +
               `<button type="button" class="edH" data-ek="${esc(k)}"><b>${esc(c.nome)}</b><span class="mut">${n} ${n === 1 ? "item" : "itens"}</span><span class="edSeta">${aberto ? "▾" : "›"}</span></button>`;
-            if (aberto) {
+            if (aberto && so) {
+              h +=
+                `<div class="edB">` +
+                c.itens
+                  .map((it) => `<div class="edLer${ED_MARCA && sem(it.produto).trim() === sem(ED_MARCA).trim() ? " marca" : ""}"><b>${fmt(it.qtd)} ${esc(AB[it.un] || it.un)}</b> ${esc(it.produto)}</div>`)
+                  .join("") +
+                `</div>`;
+            } else if (aberto) {
               h +=
                 `<div class="edB">` +
                 c.itens
@@ -9227,12 +9261,16 @@
         let tip = null,
           melhor = 99;
         for (const [n, nome] of cat) {
-          if (n === k || dif(n)) continue;
+          if (n === k) continue;
           const wn = n.split(/[\s-]+/).filter(Boolean);
           if (wn.length > wk.length && wk.every((w) => wn.includes(w))) {
-            gen.push(nome); // "abobora" dentro de "abobora menina"
+            // nome genérico ("tomate" com "tomate cereja", "tomate saladete"...): SEMPRE pergunta, com todas
+            // as opções do estoque. Respostas antigas ("É outro", "São diferentes") não escondem nenhuma.
+            // (Se "tomate" tiver apelido, o pedido já chega aqui com o nome certo e nem pergunta.)
+            gen.push(nome);
             continue;
           }
+          if (dif(n)) continue; // "São diferentes" continua valendo para erro de digitação ("parece ser")
           const a = lim(k),
             b = lim(n),
             menor = Math.min(a.length, b.length),
@@ -9247,6 +9285,8 @@
         return { gen: gen.sort((x, y) => x.localeCompare(y, "pt-BR")), tip: gen.length || cat.has(k) ? null : tip, novo: !gen.length && !tip && !cat.has(k) && !novoOk(k) };
       }
       // para a lista: pares no formato do "É o mesmo produto?" + produtos fora do estoque
+      // "É outro" na pergunta "qual tomate é?" vale só para aquela linha daquele pedido (até fechar a lista)
+      const genKey = (cli, lin) => "gen|" + corKey(cli, lin || "");
       function parecidosEstoque(cl) {
         const cat = catalogoNomes(),
           vistos = new Set(),
@@ -9255,6 +9295,7 @@
         if (cat.size < 5) return { pares, fora }; // estoque quase vazio: não tem com o que comparar
         for (const c of cl.values())
           for (const it of c.itens) {
+            if (PD[genKey(c.nome, it.lin)]) continue; // "É outro" nesta linha: não pergunta mais (só nesta lista)
             const k = sem(it.produto).trim();
             if (vistos.has(k)) continue;
             vistos.add(k);
@@ -9283,7 +9324,7 @@
             h +=
               `<div class="cfDv"><div>“${p}”: qual ${p} é?</div><div class="cfDvB">` +
               r.gen.map((g) => `<button data-nprod="${p}" data-npara="${esc(g)}">${esc(cap(g))}</button>`).join("") +
-              `<button data-nout="${p}" data-nops="${esc(JSON.stringify(r.gen.map((g) => sem(g).trim())))}">É outro</button></div></div>`;
+              `<button data-ngl="${esc(genKey(c.nome, it.lin))}">É outro</button></div></div>`;
           else if (r.tip)
             h += `<div class="cfDv"><div>“${p}” parece ser <b>${esc(r.tip)}</b> (do estoque).</div><div class="cfDvB"><button data-nprod="${p}" data-npara="${esc(r.tip)}">Corrigir</button><button data-nprod="${p}" data-npara="${esc(r.tip)}" data-nlembra="1">Corrigir e lembrar</button><button data-nout="${p}" data-nops="${esc(JSON.stringify([sem(r.tip).trim()]))}">São diferentes</button></div></div>`;
           else if (r.novo)
@@ -9508,11 +9549,11 @@
           for (const [k, g] of gen)
             for (const c of cl.values())
               for (const it of c.itens)
-                if (sem(it.produto) === k)
+                if (sem(it.produto) === k && !PD[genKey(c.nome, it.lin)])
                   ph +=
                     `<p><b>${esc(c.nome)}</b>: "${esc(it.lin || it.produto)}" — qual ${esc(g.n)} é?<br>` +
                     g.ops.map((o) => `<button class="chip" data-gl="${esc(corKey(c.nome, it.lin || ""))}" data-gp="${esc(o)}">${esc(o)}</button>`).join("") +
-                    `<button class="chip" data-gout="${esc(g.n)}" data-gops="${esc(JSON.stringify(g.ops))}">É outro</button>${iaDicaProd(g.n)}</p>`;
+                    `<button class="chip" data-ggl="${esc(genKey(c.nome, it.lin))}">É outro</button>${iaDicaProd(g.n)}</p>`;
           // erro de digitação ("cenora" e "cenoura"): corrigir só hoje ou corrigir e lembrar (apelido)
           for (const [x, y] of tip)
             ph += `<p>“${esc(x)}” parece ser “${esc(y)}”.<br><button class="chip" data-tc="${esc(x)}" data-tp="${esc(y)}">Corrigir</button><button class="chip" data-s="sim" data-ap="${esc(x)}" data-pr="${esc(y)}">Corrigir e lembrar</button><button class="chip" data-s="nao" data-ap="${esc(x)}" data-pr="${esc(y)}">São diferentes</button>${iaDicaProd(x)}</p>`;
@@ -10089,11 +10130,11 @@
           abrirPedidoCliente(pco.dataset.pcli, pco.dataset.pcorr); // troca o nome no pedido do cliente
           return;
         }
-        const go = e.target.closest("button[data-gout]");
+        const go = e.target.closest("button[data-ggl]");
         if (go) {
-          for (const o of JSON.parse(go.dataset.gops)) DIF.push(sem(go.dataset.gout) + "|" + sem(o));
-          DIF.push(sem(go.dataset.gout).trim() + "|#novo"); // é outro produto: não pergunta de novo
-          salvarMed();
+          // é outro produto: deixa a linha como está e não pergunta mais por ela (só nesta lista)
+          PD[go.dataset.ggl] = "out";
+          lset(K.pd, JSON.stringify(PD));
           render();
           return;
         }
@@ -10884,7 +10925,7 @@
       };
       // Reabrir um consolidado: devolve ao estoque o que foi descontado e traz a lista de volta para a Compra
       function reabrir(c) {
-        if (!podeP("reabrir")) return;
+        if (!podeP("reabrir") || !podeP("pedidos")) return; // reabrir devolve os pedidos para a lista
         const tem = lin().join("").trim();
         if (tem) {
           alert(`Não dá para reabrir "${c.nome}" agora: a lista de hoje está aberta.\n\nFeche ou descarte a lista atual antes de reabrir outra. Assim as entregas marcadas hoje não se perdem.`);
@@ -10951,7 +10992,7 @@
                 return (
                   `<details class="cd" data-id="${c.id}"><summary><b>${esc(c.nome)}</b><span class="mut"> · ${dt} · ${consResumo(c)}${fl ? " · faltou " + fl : ""}</span></summary>` +
                   `<div class="conClis"></div>` +
-                  `<div class="bar2">${podeP("reabrir") ? '<button data-a="reab">Reabrir</button>' : ""}${podeP("apagarConsolidado") ? '<button data-a="del">Apagar</button>' : ""}</div></details>`
+                  `<div class="bar2">${podeP("reabrir") && podeP("pedidos") ? '<button data-a="reab">Reabrir</button>' : ""}${podeP("apagarConsolidado") ? '<button data-a="del">Apagar</button>' : ""}</div></details>`
                 );
               })
               .join("") + mais("con", lista.length)
