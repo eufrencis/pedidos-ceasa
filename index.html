@@ -2802,6 +2802,11 @@
       #medVolta {
         margin-left: 6px;
       }
+      .sairDlg { max-width: 360px; }
+      .sairOp { display: grid; gap: 8px; }
+      .sairOp button { min-height: 44px; }
+      .ccPr, .ccPrE { font: inherit; font-size: 13px; padding: 4px 10px; min-height: 0; border-radius: 6px; }
+      .ccPrE { background: none; border: 0; padding: 0; text-decoration: underline dotted; color: inherit; }
 </style>
   </head>
   <body>
@@ -2858,13 +2863,23 @@
         est: "estoque",
         cmp: "compras",
         con: "consolidados",
-        fin: "financeiro", // só quem está em FINANCEIRO no Codigo.gs
+        fin: "financeiro", // só quem tem "Ver a aba Financeiro" na aba permissoes
+      };
+      // Abas que somem com "não" na aba permissoes da planilha
+      const ABAS_PERM = {
+        buy: "compras",
+        cmp: "conferencia",
+        cli: "entregas",
+        est: "estoque",
+        med: "medidas",
+        con: "consolidados",
+        fin: "financeiro",
       };
       // Ações (botões) que um perfil pode perder. Nome da ação -> ids dos botões no HTML.
       const ACOES = {
         zerarEstoque: ["esZero"],
         excluirEstoque: ["esDel"],
-        consolidar: ["cons"],
+        consolidar: ["cons", "cliFechar"],
         novaLista: ["limpar"],
         zerarLista: ["zerar"],
       };
@@ -3310,6 +3325,10 @@
           enviarTudo,
           entregarArquivo,
           buscar,
+          // "Sair de todos os aparelhos": o servidor troca o segredo dos logins
+          async sairTodos() {
+            return rodar("sairTodosApp", token);
+          },
           // IA: pede sugestões para as linhas com dúvida (o servidor guarda a chave e confere tudo)
           async sugerir(pedido) {
             const r = await rodar("sugerir", token, pedido);
@@ -3376,6 +3395,14 @@
         return !!l && (l.includes(area) || l.includes("tudo"));
       };
 
+      // uma permissão da aba permissoes (ex.: "reabrir"). Sem login (ou servidor antigo): só o dono pode.
+      window.podeP = (k) => {
+        const u = Nuvem.usuario;
+        if (!u) return true;
+        if (!u.p) return u.perfil === "dono";
+        return !!u.p[k];
+      };
+
       // nome de quem está logado (usado como comprador padrão na aba Compras)
       window.quemEsta = () => (Nuvem.usuario && Nuvem.usuario.nome) || "";
 
@@ -3385,8 +3412,9 @@
         if (!u) return;
         Nuvem.mostrarStatus();
         const tudo = (l) => l.includes("tudo");
-        for (const [aba, area] of Object.entries(ABAS_AREA)) {
-          const ok = u.ver.includes(area);
+        const abaOk = (aba) => u.ver.includes(ABAS_AREA[aba]) && (!ABAS_PERM[aba] || podeP(ABAS_PERM[aba]));
+        for (const aba of Object.keys(ABAS_AREA)) {
+          const ok = abaOk(aba);
           document
             .querySelectorAll(`.rtabs [data-t="${aba}"], .sg [data-t="${aba}"]`)
             .forEach((b) => (b.style.display = ok ? "" : "none"));
@@ -3398,19 +3426,21 @@
             if (b) b.style.display = ok ? "" : "none";
           }
         }
-        const salvos = document.getElementById("salvos");
-        if (salvos) salvos.style.display = u.ver.includes("pedidos") ? "" : "none";
-        const sair = document.getElementById("sair");
-        if (sair) sair.textContent = "Sair (" + u.nome + ")";
+        const quem = document.getElementById("sairQuem");
+        if (quem) quem.textContent = "Entrou como " + u.nome + ".";
+        const st = document.getElementById("sairTodos"),
+          stx = document.getElementById("sairTodosTx");
+        if (st) st.style.display = podeP("sairTodos") ? "" : "none";
+        if (stx) stx.style.display = podeP("sairTodos") ? "" : "none";
         // comprador padrão na aba Compras = quem está logado (se ninguém escolheu outro neste celular)
         const cpC = document.getElementById("cpC");
         if (cpC && disco.get("pedidos-ceasa-compras-c") === null) cpC.value = u.nome;
         if (typeof window.render === "function") window.render(); // redesenha com as permissões (ex.: botão de preços)
         // se a aba aberta sumiu, volta para a primeira que ele pode ver
         const app = document.getElementById("app");
-        const primeira = Object.keys(ABAS_AREA).find((a) => u.ver.includes(ABAS_AREA[a]));
+        const primeira = Object.keys(ABAS_AREA).find(abaOk);
         if (app && primeira && window.aba) {
-          if (!u.ver.includes(ABAS_AREA[app.dataset.t])) window.aba(primeira);
+          if (!abaOk(app.dataset.t)) window.aba(primeira);
         }
       }
 
@@ -3501,6 +3531,22 @@
         gNome().value = "";
         pedirSenha("Você saiu. Entre com seu login e senha.");
       }
+      async function sairDeTodos() {
+        if (!confirm("Sair de todos os aparelhos?\n\nTodos os celulares e computadores, inclusive este, vão pedir login e senha de novo. Nada é apagado.")) return;
+        if (Nuvem.pendente) await Nuvem.enviar();
+        try {
+          await Nuvem.sairTodos();
+        } catch (e) {
+          if (!ehSessao(e)) {
+            if (window.toast) toast("Não deu para sair de todos: " + (e.message || "sem conexão"));
+            return;
+          }
+        }
+        const d = document.getElementById("dlg");
+        if (d && d.open) d.close();
+        gNome().value = "";
+        pedirSenha("Todos os aparelhos foram desconectados. Entre de novo com seu login e senha.");
+      }
       async function abrirComToken() {
         carregando("Carregando…");
         try {
@@ -3529,6 +3575,13 @@
         });
         const sb = document.getElementById("sair");
         if (sb) sb.onclick = sair;
+        const dl = document.getElementById("dlg");
+        const ab = document.getElementById("sairBt");
+        if (ab && dl) ab.onclick = () => dl.showModal();
+        const fc = document.getElementById("fechar");
+        if (fc && dl) fc.onclick = () => dl.close();
+        const st = document.getElementById("sairTodos");
+        if (st) st.onclick = sairDeTodos;
         if (Nuvem.token) abrirComToken();
         else pedirSenha("");
       });
@@ -3546,7 +3599,7 @@
         </div>
       </div>
       <div class="acts">
-        <button id="salvos">Histórico</button
+        <button id="sairBt" type="button">Sair</button
         ><button id="limpar">Descartar lista</button>
       </div>
     </header>
@@ -3884,26 +3937,18 @@
         ><button data-t="fin">Financeiro</button>
       </div>
     </div>
-    <dialog id="dlg">
-      <div class="hd" style="margin-bottom: 8px">
-        <h2 style="margin: 0; font-size: 17px">Histórico de listas</h2>
-        <button id="fechar" type="button">Fechar</button>
+    <dialog id="dlg" class="sairDlg">
+      <h2 style="margin: 0 0 4px; font-size: 17px">Sair</h2>
+      <p class="mut" id="sairQuem" style="margin: 0 0 12px"></p>
+      <div class="sairOp">
+        <button id="sair" class="pri" type="button">Sair deste aparelho</button>
+        <button id="sairTodos" type="button">Sair de todos os aparelhos</button>
+        <button id="fechar" type="button">Cancelar</button>
       </div>
-      <input
-        id="hsB"
-        type="search"
-        placeholder="Buscar lista ou cliente"
-        aria-label="Buscar lista ou cliente"
-        style="width: 100%"
-      />
-      <div id="lista-salvos"></div>
-      <p class="mut" style="margin: 12px 0 0">
-        O app guarda as últimas 15 listas. As mais antigas ficam na planilha,
-        na aba <b>historico</b>.
+      <p class="mut" id="sairTodosTx" style="margin: 12px 0 0">
+        Sair de todos desconecta todos os celulares e computadores, inclusive
+        este. Cada pessoa entra de novo com login e senha. Nada é apagado.
       </p>
-      <div class="bar2">
-        <button id="sair" class="perigo" type="button">Sair</button>
-      </div>
     </dialog>
     <dialog id="arqDlg">
       <h2 style="margin: 0 0 6px; font-size: 17px">Arquivo pronto</h2>
@@ -6183,7 +6228,7 @@
             .forEach((k) => delete o[k]);
         lset(K.ia, JSON.stringify(o));
       }
-      const ehDono = () => typeof Nuvem !== "undefined" && !!Nuvem.usuario && Nuvem.usuario.perfil === "dono";
+      const ehDono = () => typeof Nuvem !== "undefined" && !!Nuvem.usuario && podeP("ia"); // permissão "Confirmar sugestões da IA"
 
       // produtos que o app já conhece: estoque (tudo que já foi consolidado), caixas, medidas e apelidos
       function iaProdutos() {
@@ -6492,7 +6537,8 @@
       K.pcp = "pedidos-ceasa-precos-compra";
       K.pcm = "pedidos-ceasa-precos-compra-memoria";
       const pcK = (p, u) => sem(p).trim() + "|" + u;
-      const podePC = () => pode("editar", "financeiro"); // só quem está em FINANCEIRO no Codigo.gs
+      const podePC = () => pode("editar", "compraPrecos"); // permissão "Mudar preço de compra"
+      const podePCv = () => pode("ver", "compraPrecos"); // "Ver preço de compra" (ou Mudar, ou Financeiro)
       const pcLer = () => lj(K.pcp, {});
       const pcMem = () => lj(K.pcm, {});
       const pcNum = (s) => {
@@ -8474,7 +8520,7 @@
         // compras desta lista
         const dl = dataLista(),
           ult = CONS.length ? CONS[0].t || CONS[0].id : 0,
-          pc = podePC() ? pcLer() : {},
+          pc = podePCv() ? pcLer() : {},
           compras = [];
         for (const c of COMP) {
           if (!(c.dl ? c.dl === dl : (c.t || c.id) > ult)) continue;
@@ -8726,9 +8772,14 @@
         return "entregue";
       }
       // um cliente: a linha com nome, itens e total; tocando, abre os itens e o PDF
+      // quem vê preço de venda (e quem pode pôr preço numa lista já fechada)
+      const consVerP = () => pode("ver", "precos");
+      const consPorP = () => pode("editar", "precos") && pode("editar", "consolidados");
       function consLinhaCli(c, i, x, comLista) {
+        const verP = consVerP(),
+          porP = verP && consPorP();
         const n = x.conta.linhas.filter((y) => y.qc > 0).length,
-          tot = x.conta.faltam ? "sem preço em " + x.conta.faltam + (x.conta.faltam > 1 ? " itens" : " item") : brl(x.conta.total),
+          tot = !verP ? "" : x.conta.faltam ? "sem preço em " + x.conta.faltam + (x.conta.faltam > 1 ? " itens" : " item") : brl(x.conta.total),
           dia = consDia(c),
           lista = sem(c.nome || "").includes(dia) ? c.nome : (c.nome ? c.nome + " · " : "") + "lista de " + dia,
           pend = typeof pendLer === "function" && !!pendLer()["p" + c.id + "-" + cliK(x.c)];
@@ -8736,12 +8787,22 @@
           .map(
             (y) =>
               `<div class="ccIt"><span>${fmt(y.qtd)} ${AB[y.un]} ${esc(y.produto)}${(() => { const t = consSitItem(y, pend); return t ? `<small class="mut">${esc(t)}</small>` : ""; })()}</span>` +
-              `<span>${y.p === null ? '<small class="mut">sem preço</small>' : `${brl(y.p)} · <b>${brl(y.sub)}</b>`}</span></div>`,
+              `<span>${
+                !verP
+                  ? ""
+                  : y.p === null
+                    ? porP
+                      ? `<button type="button" class="ccPr" data-a="cpr" data-id="${c.id}" data-i="${i}" data-k="${esc(y.k)}">Pôr preço</button>`
+                      : '<small class="mut">sem preço</small>'
+                    : porP
+                      ? `<button type="button" class="ccPrE" data-a="cpr" data-id="${c.id}" data-i="${i}" data-k="${esc(y.k)}" title="Mudar o preço">${brl(y.p)}</button> · <b>${brl(y.sub)}</b>`
+                      : `${brl(y.p)} · <b>${brl(y.sub)}</b>`
+              }</span></div>`,
           )
           .join("");
         return (
           `<details class="conCli ccD"><summary><span class="ccN"><b>${esc(x.c.nome)}</b>${comLista ? `<span class="mut">${esc(lista)}</span>` : ""}</span>` +
-          `<span class="ccT">${n} ${n === 1 ? "item" : "itens"} · <b>${tot}</b></span></summary>` +
+          `<span class="ccT">${n} ${n === 1 ? "item" : "itens"}${tot ? ` · <b>${tot}</b>` : ""}</span></summary>` +
           itens +
           `<div class="ccPdf"><button data-a="pdfc" data-id="${c.id}" data-i="${i}">PDF de ${esc(x.c.nome)}</button></div>` +
           `</details>`
@@ -8760,7 +8821,7 @@
       function consResumo(c) {
         const cs = consClientesDe(c),
           tot = Math.round(cs.reduce((s2, x) => s2 + x.conta.total, 0) * 100) / 100;
-        return `${cs.length} cliente${cs.length === 1 ? "" : "s"}${tot ? " · " + brl(tot) : ""}`;
+        return `${cs.length} cliente${cs.length === 1 ? "" : "s"}${tot && consVerP() ? " · " + brl(tot) : ""}`;
       }
       // busca por cliente: uma linha por lista em que ele pediu
       function consBuscaCli(lista, busca) {
@@ -8775,6 +8836,50 @@
         const c = CONS.find((x) => x.id === +id),
           x = c && consClientesDe(c)[+i];
         if (x) pdfCliente(x.c, x.conta, "lista de " + consDia(c));
+      }
+      // Pôr (ou mudar) o preço de venda de um item numa lista já fechada.
+      // O preço fica guardado no próprio consolidado (c.pdia): o total do cliente, o PDF e o Financeiro
+      // passam a contar com ele. Estoque e entregas não mudam.
+      function consPorPreco(id, i, k) {
+        if (!consPorP()) return;
+        const c = CONS.find((x) => x.id === +id),
+          x = c && consClientesDe(c)[+i],
+          y = x && x.conta.linhas.find((l) => l.k === k);
+        if (!y) return;
+        const un = AB[y.un] || y.un,
+          r = prompt(`Preço de ${y.produto} para ${x.c.nome}, por ${un} (${c.nome || "lista de " + consDia(c)}):`, y.p === null ? "" : String(y.p).replace(".", ","));
+        if (r === null) return;
+        const v = r.trim() === "" ? null : lerPreco(r);
+        if (v !== null && (isNaN(v) || v < 0)) {
+          toast("Preço não entendido. Use só número, ex.: 4,50");
+          return;
+        }
+        const pd = jsonOu(c.pdia, {}) || {};
+        pd.c = pd.c || {};
+        const ck = cliK(x.c),
+          d = (pd.c[ck] = pd.c[ck] || {});
+        d.p = d.p || {};
+        if (v === null) delete d.p[k];
+        else d.p[k] = v;
+        c.pdia = JSON.stringify(pd);
+        c.rev = (c.rev || 0) + 1; // a conta do cliente e o resumo do Financeiro são refeitos
+        salvarCons();
+        if (typeof finAgendar === "function") finAgendar();
+        // redesenha, deixando aberta a lista e o cliente que estavam abertos
+        const busca = $("conB").value.trim();
+        renderCons();
+        if (!busca) {
+          const cd = $("conL").querySelector(`details.cd[data-id="${c.id}"]`),
+            box = cd && cd.querySelector(".conClis");
+          if (box) {
+            box.innerHTML = consClientesHtml(c);
+            box.dataset.ok = "1";
+            cd.open = true;
+            const cli = box.querySelectorAll("details.ccD")[+i];
+            if (cli) cli.open = true;
+          }
+        }
+        toast(v === null ? "Preço tirado" : "Preço guardado: " + brl(v) + " / " + un);
       }
 
       // =====================================================================
@@ -8968,7 +9073,7 @@
             return;
           }
           if (e.target.closest(".edDel")) {
-            if (!confirm(`Tirar ${c.nome} da lista?\n\nO pedido dele sai da lista atual (continua no Histórico da lista). O estoque não muda.`)) return;
+            if (!confirm(`Tirar ${c.nome} da lista?\n\nO pedido dele sai da lista atual. O estoque não muda.`)) return;
             const L = edLinhas();
             for (const [a, b] of edBlocos(c)) for (let i = a; i <= b; i++) L[i] = null;
             ED_ABERTO = "";
@@ -9610,13 +9715,9 @@
       };
       $("nome").onclick = () => nomeAbrir();
 
-      function arquivar() {
-        const t = $("txt").value;
-        if (!t.trim()) return;
-        const h = hist();
-        h.unshift({ id: Date.now(), nome: nomeVisivel(), texto: t, lid: lget(K.lid) || "", pdia: lget(K.pdia) || "{}", ent: lget(K.ent) || "{}" });
-        lset(K.h, JSON.stringify(h));
-      }
+      // O Histórico de listas foi retirado: descartar apaga a lista de verdade.
+      // (Se precisar recuperar, só pelo backup diário da planilha; as listas antigas continuam na aba historico.)
+      function arquivar() {}
       $("limpar").onclick = () => {
         if (!lin().join("").trim()) {
           nomeLista = novoNome();
@@ -9628,7 +9729,7 @@
         } // tela já vazia (ex.: depois de Consolidar): só começa uma lista nova
         if (
           !confirm(
-            "Descartar a lista atual?\n\nEla NÃO é consolidada e o estoque não muda. Fica guardada no Histórico, de onde dá para reabrir.\n\nPara terminar a rodada normalmente, use Fechar lista na etapa 5.",
+            "Descartar a lista atual?\n\nOs pedidos dela são apagados e não vão para os Consolidados. O estoque não muda.\n\nSe precisar de volta depois, só pelo backup diário da planilha.\n\nPara terminar a rodada normalmente, use Fechar lista na etapa 5.",
           )
         )
           return;
@@ -9639,7 +9740,7 @@
         $("novo").value = "";
         nomeLista = novoNome();
         render();
-        toast("Lista descartada (está no Histórico). Pode colar os próximos pedidos.");
+        toast("Lista descartada. Pode colar os próximos pedidos.");
       };
       let histTudo = false; // false = mostra só as 5 mais recentes
       function listaHist() {
@@ -9683,15 +9784,8 @@
           html += `<button class="mais" data-a="mais">Ver mais ${a.length - 5} ${a.length - 5 === 1 ? "lista" : "listas"}</button>`;
         $("lista-salvos").innerHTML = html;
       }
-      $("hsB").addEventListener("input", listaHist);
-      $("salvos").onclick = () => {
-        histTudo = false;
-        $("hsB").value = "";
-        listaHist();
-        $("dlg").showModal();
-      };
       $("fechar").onclick = () => $("dlg").close();
-      $("lista-salvos").addEventListener("click", (e) => {
+      ($("lista-salvos") || document.createElement("div")).addEventListener("click", (e) => {
         const b = e.target.closest("button[data-a]");
         if (!b) return;
         if (b.dataset.a === "mais") {
@@ -10379,19 +10473,25 @@
       $("esB").addEventListener("input", renderEst);
       // Zerar: mantém os produtos na lista, com quantidade 0 (dá para Desfazer)
       $("esZero").onclick = () => {
-        const com = Object.values(ES).filter((e) => e.q > 0);
+        // tudo que não está em 0: com sobra (positivo) e negativo (saiu mais do que entrou)
+        const com = Object.values(ES).filter((e) => e.q !== 0),
+          pos = com.filter((e) => e.q > 0),
+          neg = com.filter((e) => e.q < 0);
         if (!com.length) {
           toast("O estoque já está zerado");
           return;
         }
-        if (
-          !confirm(
-            "Zerar a quantidade de " +
-              com.length +
-              " produtos? Eles continuam na lista com 0. Dá para Desfazer.",
-          )
-        )
-          return;
+        const pl2 = (n, a, b) => n + " " + (n === 1 ? a : b);
+        let msg = "Zerar o estoque de " + pl2(com.length, "produto", "produtos") + "?\n";
+        if (pos.length) msg += "\n" + pl2(pos.length, "com sobra volta", "com sobra voltam") + " para 0.";
+        if (neg.length) {
+          const nomes = neg.slice(0, 6).map((e) => cap(e.n) + " (" + fmt(e.q) + " " + (AB[e.u] || e.u) + ")").join(", ");
+          msg +=
+            "\n" + pl2(neg.length, "negativo volta", "negativos voltam") + " para 0: " + nomes + (neg.length > 6 ? " e mais " + (neg.length - 6) : "") + "." +
+            "\n\nNegativo quer dizer que saiu mais do que entrou, geralmente venda sem a compra lançada. Zerando, o custo dessas caixas não entra no Financeiro.";
+        }
+        msg += "\n\nOs produtos continuam na lista com 0. Dá para Desfazer.";
+        if (!confirm(msg)) return;
         const g = Date.now();
         for (const e of com) {
           mov(g, "cont", e, -e.q, "zerou tudo");
@@ -10784,6 +10884,7 @@
       };
       // Reabrir um consolidado: devolve ao estoque o que foi descontado e traz a lista de volta para a Compra
       function reabrir(c) {
+        if (!podeP("reabrir")) return;
         const tem = lin().join("").trim();
         if (tem) {
           alert(`Não dá para reabrir "${c.nome}" agora: a lista de hoje está aberta.\n\nFeche ou descarte a lista atual antes de reabrir outra. Assim as entregas marcadas hoje não se perdem.`);
@@ -10795,7 +10896,7 @@
               c.nome +
               '"?\n\nO estoque volta ao que era antes de consolidar e a lista volta para a tela de Compra.' +
               (tem
-                ? "\n\nA lista que está na tela agora vai para o Histórico."
+                ? "\n\nA lista que está na tela agora é descartada."
                 : ""),
           )
         )
@@ -10850,7 +10951,7 @@
                 return (
                   `<details class="cd" data-id="${c.id}"><summary><b>${esc(c.nome)}</b><span class="mut"> · ${dt} · ${consResumo(c)}${fl ? " · faltou " + fl : ""}</span></summary>` +
                   `<div class="conClis"></div>` +
-                  `<div class="bar2"><button data-a="reab">Reabrir</button>${podeFinEd() ? '<button data-a="del">Apagar</button>' : ""}</div></details>`
+                  `<div class="bar2">${podeP("reabrir") ? '<button data-a="reab">Reabrir</button>' : ""}${podeP("apagarConsolidado") ? '<button data-a="del">Apagar</button>' : ""}</div></details>`
                 );
               })
               .join("") + mais("con", lista.length)
@@ -10877,6 +10978,10 @@
           consPdf(b.dataset.id, b.dataset.i);
           return;
         }
+        if (b.dataset.a === "cpr") {
+          consPorPreco(b.dataset.id, b.dataset.i, b.dataset.k);
+          return;
+        }
         const c = CONS.find((x) => x.id === +b.closest("details").dataset.id);
         if (!c) return;
         if (b.dataset.a === "reab") reabrir(c);
@@ -10896,7 +11001,7 @@
           );
         } else if (
           b.dataset.a === "del" &&
-          podeFinEd() &&
+          podeP("apagarConsolidado") &&
           confirm(
             'Apagar "' + c.nome + '" dos Consolidados?\n\nAs vendas dessa lista saem do Financeiro. O estoque e as compras não mudam.\n\nPara só tirar dias antigos das contas, sem apagar nada, use "Contar a partir de" no fim da aba Financeiro.',
           )
@@ -10915,7 +11020,7 @@
         }
         if (
           !confirm(
-            "Zerar a lista de compra?\n\nOs pedidos atuais saem da tela e ficam guardados no Histórico. O estoque não muda.",
+            "Zerar a lista de compra?\n\nOs pedidos atuais são apagados. O estoque não muda.",
           )
         )
           return;
@@ -10926,7 +11031,7 @@
         $("novo").value = "";
         nomeLista = novoNome();
         render();
-        toast("Lista zerada. Os pedidos estão no Histórico.");
+        toast("Lista zerada.");
       };
       $("desf").onclick = () => {
         if (!MV.length) {
@@ -11425,7 +11530,7 @@
               pen
                 .map(
                   (c) =>
-                    `<div class="cf" data-id="${c.id}"><div class="hd"><div><b>${esc(cap(c.f))}</b><div class="mut">Comprador: ${esc(cap(c.c) || "-")} · ${dtf(c.t)}${c.dl && !compraDaLista(c) ? " · da lista de " + diaTxt(c.dl) : ""}${podePC() ? " · " + pcResumo(c) : ""}</div></div><span class="cfBt">${podePC() ? `<button data-pcp="${c.id}">Preços</button>` : ""}<button data-a="all">Preencher tudo</button></span></div>` +
+                    `<div class="cf" data-id="${c.id}"><div class="hd"><div><b>${esc(cap(c.f))}</b><div class="mut">Comprador: ${esc(cap(c.c) || "-")} · ${dtf(c.t)}${c.dl && !compraDaLista(c) ? " · da lista de " + diaTxt(c.dl) : ""}${podePCv() ? " · " + pcResumo(c) : ""}</div></div><span class="cfBt">${podePC() ? `<button data-pcp="${c.id}">Preços</button>` : ""}<button data-a="all">Preencher tudo</button></span></div>` +
                     c.its
                       .map(
                         (x, i) =>
@@ -11441,7 +11546,7 @@
               fimAnt = fim.filter((c) => !compraDaLista(c));
             const linhaCf = (c) => {
                   const dv = c.its.filter((x) => dif(x));
-                  return `<div class="sv"><label class="chk" style="align-self:flex-start;padding-top:3px"><input type="checkbox" class="pk" data-id="${c.id}"${SEL.has(c.id) ? " checked" : ""} aria-label="Marcar para o PDF"></label><div style="flex:1"><b>${esc(cap(c.f))}</b> <span class="mut">· conferida por ${esc(cap(c.por) || "-")} · ${dtf(c.tc || c.t)}</span><div>${dv.length ? dv.map((x) => `<span class="wn">${esc(x.p)}: ${(dif(x) < 0 ? "faltou " : "sobrou ") + fmt(Math.abs(dif(x))) + " " + AB[x.u]}</span>`).join(" · ") : '<span class="ok">tudo certo ✓</span>'}${c.obs ? `<div class="mut">${esc(c.obs)}</div>` : ""}${podePC() ? `<div class="mut">${pcResumo(c)}</div>` : ""}</div><span class="cfBt" style="align-self:center">${podePC() ? `<button data-pcp="${c.id}">Preços</button>` : ""}${compraDaLista(c) ? `<button data-cr="${c.id}">Corrigir</button>` : ""}</span></div></div>`;
+                  return `<div class="sv"><label class="chk" style="align-self:flex-start;padding-top:3px"><input type="checkbox" class="pk" data-id="${c.id}"${SEL.has(c.id) ? " checked" : ""} aria-label="Marcar para o PDF"></label><div style="flex:1"><b>${esc(cap(c.f))}</b> <span class="mut">· conferida por ${esc(cap(c.por) || "-")} · ${dtf(c.tc || c.t)}</span><div>${dv.length ? dv.map((x) => `<span class="wn">${esc(x.p)}: ${(dif(x) < 0 ? "faltou " : "sobrou ") + fmt(Math.abs(dif(x))) + " " + AB[x.u]}</span>`).join(" · ") : '<span class="ok">tudo certo ✓</span>'}${c.obs ? `<div class="mut">${esc(c.obs)}</div>` : ""}${podePCv() ? `<div class="mut">${pcResumo(c)}</div>` : ""}</div><span class="cfBt" style="align-self:center">${podePC() ? `<button data-pcp="${c.id}">Preços</button>` : ""}${compraDaLista(c) ? `<button data-cr="${c.id}">Corrigir</button>` : ""}</span></div></div>`;
             };
             return (
               (fimNa.length
@@ -11655,7 +11760,7 @@
                 (x.av != null
                   ? `<div class="cpAv">O pedido mudou: agora falta ${fmt(x.av)} ${AB[x.u]}. <button data-usar="${i}">Usar ${fmt(x.av)} ${AB[x.u]}</button></div>`
                   : "") +
-                (podePC() && pcDica(x.p, x.u) ? `<div class="cpDica">${esc(pcDica(x.p, x.u))}</div>` : "") +
+                (podePCv() && pcDica(x.p, x.u) ? `<div class="cpDica">${esc(pcDica(x.p, x.u))}</div>` : "") +
                 `</div>`,
             ).join("") +
             (podePC() ? `<div class="cpTot"><button id="cpPux">Puxar últimos preços</button><span>Total marcados <b id="cpTt"></b></span></div>` : "")
@@ -12062,8 +12167,8 @@ Ele continua em "Falta comprar".`)) return;
             () => toast("Compra copiada"),
             () => prompt("Copie o texto:", t),
           );
-        } else if (c.st === "ok" && !podeFinEd()) {
-          toast("Só quem tem acesso ao Financeiro pode apagar uma compra já conferida");
+        } else if (c.st === "ok" && !podeP("apagarCompraConferida")) {
+          toast("Você não tem permissão para apagar uma compra já conferida");
         } else if (c.st === "ok" && !compraDaLista(c)) {
           toast("Compra de lista anterior não pode ser apagada");
         } else if (
@@ -12318,7 +12423,6 @@ Ele continua em "Falta comprar".`)) return;
         if (!Array.isArray(COMP)) COMP = [];
         $("txt").value = lget(K.a) || "";
         render();
-        if ($("dlg").open) listaHist();
       };
     </script>
   </body>
