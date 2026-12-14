@@ -2834,12 +2834,26 @@
       .acBar button { flex: 1; min-height: 46px; }
       .acBar button:disabled { opacity: 0.5; }
       @media (min-width: 700px) { .acCp { grid-template-columns: 1fr 1fr; } }
+      @keyframes gResp { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+      @keyframes gBarra { 0% { left: -40%; } 100% { left: 100%; } }
+      @keyframes gSome { from { opacity: 1; } to { opacity: 0; } }
+      @keyframes gApp { from { opacity: 0; } to { opacity: 1; } }
+      #gBar { display: none; width: 120px; height: 3px; margin: -4px auto 16px; border-radius: 2px; background: rgba(127, 127, 127, 0.2); position: relative; overflow: hidden; }
+      #gBar i { position: absolute; top: 0; left: -40%; width: 40%; height: 100%; border-radius: 2px; background: var(--ac); animation: gBarra 1.1s ease-in-out infinite; }
+      #gate.carr #gBar { display: block; }
+      #gate.carr #gLogo { animation: gResp 1.6s ease-in-out infinite; }
+      html.saindo #gate { display: flex; position: fixed; inset: 0; z-index: 9999; align-items: center; justify-content: center; padding: 20px; background: var(--hd); animation: gSome 0.35s ease forwards; pointer-events: none; }
+      html.saindo body > *:not(#gate) { animation: gApp 0.35s ease both; }
+      @media (prefers-reduced-motion: reduce) {
+        #gate.carr #gLogo, #gBar i, html.saindo #gate, html.saindo body > *:not(#gate) { animation: none; }
+        html.saindo #gate { display: none; }
+      }
 </style>
   </head>
   <body>
     <div id="gate">
       <div class="gbox">
-        <img id="gLogo" alt="Naturalle Hortifruti" />
+        <img id="gLogo" alt="Naturalle Hortifruti" /><div id="gBar" aria-hidden="true"><i></i></div>
         <input
           id="gNome"
           type="text"
@@ -3485,6 +3499,8 @@
         gErr = () => document.getElementById("gErr"),
         gBtn = () => document.getElementById("gBtn");
       function pedirSenha(msg) {
+        const gt = document.getElementById("gate");
+        if (gt) gt.classList.remove("carr"); // pede senha: para a animação de carregando
         Nuvem.token = null;
         document.documentElement.classList.add("lock");
         gNome().style.display = "";
@@ -3503,13 +3519,25 @@
         setTimeout(() => (gNome().value ? gPw() : gNome()).focus(), 50);
       }
       function carregando(msg) {
+        const gt = document.getElementById("gate");
+        if (gt) gt.classList.add("carr"); // logo "respirando" e barrinha andando enquanto carrega
         gNome().style.display = "none";
         gPw().style.display = "none";
         gBtn().style.display = "none";
         gErr().textContent = msg;
       }
       function iniciarApp(r) {
-        document.documentElement.classList.remove("lock");
+        // entrada suave: o fundo verde some aos poucos e o app aparece (só quando a tela de entrada estava na frente)
+        const raiz = document.documentElement;
+        if (raiz.classList.contains("lock")) {
+          raiz.classList.add("saindo");
+          setTimeout(() => {
+            raiz.classList.remove("saindo");
+            const gt = document.getElementById("gate");
+            if (gt) gt.classList.remove("carr");
+          }, 450);
+        }
+        raiz.classList.remove("lock");
         if (appIniciado) {
           const antes = Nuvem.usuario;
           if (!antes || !r.usuario || antes.nome !== r.usuario.nome || Nuvem.pendente === false) {
@@ -4104,7 +4132,6 @@
         macos: "molho",
         mc: "molho",
         kg: "kg",
-        kgs: "kg",
         quilo: "kg",
         kilo: "kg",
         kilos: "kg",
