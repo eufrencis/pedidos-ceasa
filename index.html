@@ -14,19 +14,6 @@
     </script>
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="apple-touch-icon" href="icon-180.png" />
-    <!-- tela de abertura do iPhone (atalho na tela inicial): verde com o logo, uma imagem por tamanho de tela -->
-    <link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-440x956-3x.png" />
-    <link rel="apple-touch-startup-image" media="(device-width: 420px) and (device-height: 912px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-420x912-3x.png" />
-    <link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-402x874-3x.png" />
-    <link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-430x932-3x.png" />
-    <link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-393x852-3x.png" />
-    <link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-428x926-3x.png" />
-    <link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-390x844-3x.png" />
-    <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-375x812-3x.png" />
-    <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-414x896-3x.png" />
-    <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/splash-414x896-2x.png" />
-    <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/splash-375x667-2x.png" />
-    <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-414x736-3x.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Naturalle" />
@@ -2866,6 +2853,9 @@
       #gate.carr #gErr { display: none; }
       #gate.carr #gBar { background: rgba(255, 255, 255, 0.18); margin-top: 0; }
       #gate.carr #gBar i { background: #c0dd97; }
+      #gate.carr #gLogo { width: min(290px, 76vw); height: auto; margin-bottom: 22px; }
+      #gErr { color: var(--mut); }
+      #gErr.erro { color: var(--erri); }
 </style>
   </head>
   <body>
@@ -3533,6 +3523,7 @@
           sessionStorage.removeItem("ceasa-saiu");
         } catch (e) {}
         gErr().textContent = msg || saiu;
+        gErr().classList.remove("erro");
         if (!gNome().value && !saiu) gNome().value = disco.get(KN) || ""; // depois de Sair, o nome começa vazio
         setTimeout(() => (gNome().value ? gPw() : gNome()).focus(), 50);
       }
@@ -3543,6 +3534,7 @@
         gPw().style.display = "none";
         gBtn().style.display = "none";
         gErr().textContent = msg;
+        gErr().classList.remove("erro");
       }
       function iniciarApp(r) {
         // entrada suave: o fundo verde some aos poucos e o app aparece (só quando a tela de entrada estava na frente)
@@ -3582,6 +3574,7 @@
         if (!senha || gBtn().disabled) return;
         gBtn().disabled = true;
         gErr().textContent = "Conferindo…";
+        gErr().classList.remove("erro");
         try {
           const r = await rodar("entrar", nome, senha);
           if (r.erro) throw new Error(r.erro);
@@ -3593,6 +3586,7 @@
           gBtn().disabled = false;
         } catch (e) {
           erros++;
+          gErr().classList.add("erro"); // erro de verdade: senha errada, sem conexão
           gErr().textContent = /Senha|senha|tentativas|CONFIG|inválida/.test(e.message)
             ? e.message.replace("CONFIG: ", "")
             : "Sem conexão. Confira a internet e tente de novo.";
@@ -3641,6 +3635,7 @@
           if (ehSessao(e)) pedirSenha("");
           else {
             gErr().textContent = "Sem conexão com a internet.";
+            gErr().classList.add("erro");
             gBtn().style.display = "";
             gBtn().textContent = "Tentar de novo";
             gBtn().onclick = abrirComToken;
