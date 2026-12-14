@@ -5168,6 +5168,21 @@
         if (Object.keys(pdiaLer()).length || Object.keys(lj(K.ent, {})).length) limparDia();
       }
 
+      let PRE_ORD = null; // {cli: [chave do cliente], it: {cliente: [chave do item]}}
+      function preOrdem(lista) {
+        const cs = lista.map((c) => ({ c, conta: contaCli(c) }));
+        const faltam = (x) => (x.conta.faltam ? 0 : 1);
+        cs.sort((a, b) => faltam(a) - faltam(b) || a.c.nome.localeCompare(b.c.nome, "pt-BR"));
+        const it = {};
+        for (const x of cs) {
+          const ls = x.conta.linhas.map((y, i) => ({ k: y.k, sem: y.p === null ? 0 : 1, i }));
+          ls.sort((a, b) => a.sem - b.sem || a.i - b.i);
+          it[cliK(x.c)] = ls.map((y) => y.k);
+        }
+        return { cli: cs.map((x) => cliK(x.c)), it };
+      }
+      // posição pela ordem guardada; o que chegou depois (cliente ou item novo) vai para o topo
+      const preIdx = (arr, k) => (arr ? arr.indexOf(k) : -1);
       function renderCli(cl) {
         const modo = modoCli();
         $("cliTit").textContent = modo === "precos" ? "2 · Preço de venda por cliente" : "5 · Entregar";
@@ -5195,6 +5210,13 @@
           faltamGeral = 0;
         let ordem =
           modo === "precos" ? [...cl.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")) : ordemCli(cl);
+        if (modo === "precos") {
+          if (!PRE_ORD) PRE_ORD = preOrdem(ordem);
+          ordem = ordem
+            .map((c, i) => ({ c, i, p: preIdx(PRE_ORD.cli, cliK(c)) }))
+            .sort((a, b) => a.p - b.p || a.i - b.i)
+            .map((x) => x.c);
+        }
         let nPreco = 0,
           nCanc = 0;
         const hhmm = (t) => (t ? new Date(t).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "");
@@ -5255,7 +5277,13 @@
             // resolvido: só o resumo; os itens ficam em "ver itens"
             (st.feito ? `<div class="cliRes1 mut">${st.nIt} ite${st.nIt > 1 ? "ns" : "m"} · Total ${brl(conta.total)}${conta.faltam ? ` <span class="semP">(falta ${conta.faltam} preço${conta.faltam > 1 ? "s" : ""})</span>` : ""}</div><details class="iDet"><summary>ver itens</summary>` : "") +
             `<ul class="itP${partes ? " comEnt" : ""}">` +
-            conta.linhas
+            (modo === "precos" && PRE_ORD
+              ? conta.linhas
+                  .map((y, i) => ({ y, i, p: preIdx(PRE_ORD.it[k], y.k) }))
+                  .sort((a, b) => a.p - b.p || a.i - b.i)
+                  .map((z) => z.y)
+              : conta.linhas
+            )
               .map(
                 (x) =>
                   `<li${x.es.falta ? "" : ' class="iFeito"'}>` +
@@ -9421,6 +9449,7 @@
         fin: "Financeiro",
       };
       function aba(x) {
+        if (x === "pre") PRE_ORD = null; // entrou na tela 2: monta a ordem de novo
         const a = $("app");
         a.dataset.t = x;
         if (x !== "in") a.dataset.d = x;
