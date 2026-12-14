@@ -2570,6 +2570,9 @@
         font-size: 13px;
       }
       .cfParQ { font-size: 14px; }
+      .cfEsp { font-size: 13px; margin-top: 2px; }
+      .cfTroca { display: flex; justify-content: flex-end; margin-top: 6px; }
+      .cfTroca .lnk { font-size: 13px; padding: 4px 6px; min-height: 0; background: none; border: 0; text-decoration: underline; color: inherit; opacity: 0.85; }
       .selo.iaS { font-size: 10px; padding: 1px 5px; margin-left: 4px; vertical-align: middle; opacity: 0.8; }
       .cfParL {
         display: grid;
@@ -5853,6 +5856,14 @@
           return !/^\d/.test(orig) || (typeof iaLinhaCliente === "function" && iaLinhaCliente(orig));
         });
       }
+      // linhas do cliente que ainda não viraram item (ex.: "1 repolho verde" sem unidade): viram pergunta
+      // nas etapas 2 e 3 depois de salvar. O cartão só avisa quantas são, para ninguém achar que sumiram.
+      // (as que aparecem em "Falta conferir" — linha sem número ou que parece nome de cliente — não contam aqui)
+      function cliEsperando(c) {
+        const ja = new Set(novoDuvsCliente().map((d) => d.idx)),
+          n = confDuvs.filter((d) => sem(d.cliente || "").trim() === sem(c.nome).trim() && !ja.has(d.idx)).length;
+        return n ? `<div class="mut cfEsp">Mais ${n} ${n === 1 ? "item esperando" : "itens esperando"} confirmar</div>` : "";
+      }
       const confEscolha = new Set(); // linhas em que tocaram "É outro cliente" (mostra a escolha)
       function novoExtras(c) {
         const L = linhas($("novo").value);
@@ -5967,8 +5978,10 @@
         if (alvo)
           return (
             `<div class="cf ok" data-k="${k}" data-msg="${msg}"><div class="cfTop"><span class="mut">Na mensagem: ${escrito}</span><span class="selo hoje">confirmado</span></div>` +
-            `<div class="cfOkN"><b>${esc(alvo)}</b><button data-a="trocar" class="lnk">Trocar cliente</button></div>` +
-            `<div class="mut cfIt">${esc(resumoItens(c))}</div></div>` +
+            `<div class="cfOkN"><b>${esc(alvo)}</b></div>` +
+            `<div class="mut cfIt">${esc(resumoItens(c))}</div>` +
+            cliEsperando(c) +
+            `<div class="cfTroca"><button data-a="trocar" class="lnk">Trocar cliente</button></div></div>` +
             // o que ainda falta conferir deste pedido vem num cartão à parte (sem o verde de "feito")
             (() => {
               const x = novoExtras(c);
@@ -5980,6 +5993,7 @@
           return (
             `<div class="cf" data-k="${k}" data-msg="${msg}"><span class="mut">Na mensagem: ${msg}</span>` +
             `<div class="cfQ">É o cliente <b>${esc(sug.nome)}</b>?</div><div class="mut cfIt">${esc(resumoItens(c))}</div>` +
+            cliEsperando(c) +
             `<div class="cfAc"><button data-a="conf" data-nome="${esc(sug.nome)}" class="pri">Confirmar</button>${sel}</div>` +
             novoExtrasDepois(c) +
             `</div>`
@@ -5987,6 +6001,7 @@
         return (
           `<div class="cf" data-k="${k}" data-msg="${msg}"><div class="cfTop"><span class="mut">Na mensagem: ${msg}</span><span class="selo sem">cliente novo</span></div>` +
           `<input class="cfNome" value="${msg}" aria-label="Nome do cliente para cadastrar"><div class="mut cfIt">${esc(resumoItens(c))}</div>` +
+          cliEsperando(c) +
           cliSugestaoHtml(c) + // "Parece ser X": nomes parecidos do Cadastro e a sugestão da IA, numa caixa só
           `<div class="cfAc"><button data-a="cad" class="pri">Cadastrar e confirmar</button>${sel}</div>` +
           novoExtrasDepois(c) +
@@ -12072,17 +12087,46 @@ Ele continua em "Falta comprar".`)) return;
             return;
           }
         }
-        const idN = Date.now();
-        COMP.unshift({
-          id: idN,
-          t: idN,
-          c,
-          f,
-          its: marc.map(({ f: _f, sel: _s, pv: _p, alvo: _a, u0: _u, ja: _j, ...it }) => it),
-          st: "ag",
-          dl: $("cpDl").value || dataLista(), // de qual lista (dia de trabalho) é esta compra
-          lid: lget(K.lid) || "", // de qual lista (para a Conferência começar vazia na lista nova)
-        });
+        const novos = marc.map(({ f: _f, sel: _s, pv: _p, alvo: _a, u0: _u, ja: _j, ...it }) => it),
+          dlN = $("cpDl").value || dataLista(),
+          lidN = lget(K.lid) || "";
+        // Mesmo fornecedor, mesma lista, compra ainda esperando conferência: os itens entram nela
+        // (uma compra só do Pouso Alegre, um cartão só no 4 Conferir). Não junta se o mesmo produto
+        // tiver preços diferentes nas duas vezes: aí ficam duas compras, para não perder o preço.
+        const pcAll = podePC() ? pcLer() : {},
+          junta = COMP.find((y) => {
+            if (y.st !== "ag" || y.auto || sem(y.f || "") !== sem(f) || (y.lid || "") !== lidN || (y.dl || "") !== dlN) return false;
+            const pv = pcAll[y.id] || {};
+            return !marc.some((x) => {
+              const a = pv[pcK(x.p, x.u)],
+                b = pcNum(x.pv);
+              return a != null && b !== null && a !== b && y.its.some((z) => sem(z.p) === sem(x.p) && z.u === x.u);
+            });
+          });
+        let idN;
+        if (junta) {
+          idN = junta.id;
+          for (const it of novos) {
+            const mesmo = junta.its.find((z) => sem(z.p) === sem(it.p) && z.u === it.u);
+            if (mesmo) mesmo.q = r2(mesmo.q + it.q);
+            else junta.its.push(it);
+          }
+          if (c && !String(junta.c || "").split(", ").includes(c)) junta.c = junta.c ? junta.c + ", " + c : c;
+          junta.t = Date.now(); // sobe para o topo (mais recente)
+          COMP = [junta].concat(COMP.filter((y) => y !== junta));
+        } else {
+          idN = Date.now();
+          COMP.unshift({
+            id: idN,
+            t: idN,
+            c,
+            f,
+            its: novos,
+            st: "ag",
+            dl: dlN, // de qual lista (dia de trabalho) é esta compra
+            lid: lidN, // de qual lista (para a Conferência começar vazia na lista nova)
+          });
+        }
         $("cpDl").value = dataLista();
         if (podePC()) {
           const mapa = {};
@@ -12113,7 +12157,7 @@ Ele continua em "Falta comprar".`)) return;
           cap(f) +
             ": " +
             marc.length +
-            " item(ns) enviados para 4 Conferir. " +
+            (junta ? " item(ns) juntados na compra que já estava em 4 Conferir. " : " item(ns) enviados para 4 Conferir. ") +
             (CPD.length ? "Faltam " + CPD.length + " na lista." : "Lista concluída."),
         );
         $("cpF").focus();
