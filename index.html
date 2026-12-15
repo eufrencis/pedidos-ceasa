@@ -2884,7 +2884,8 @@
       .hpL:focus { outline: none; }
       #histDlg[open] { display: flex; flex-direction: column; }
       .hpTop { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; padding: 14px 14px 10px; border-bottom: 1px solid var(--line); }
-            /* × de fechar do histórico: maior e mais fácil de tocar no celular */
+      .hpN { font-size: 17px; }
+      /* × de fechar do histórico: maior e mais fácil de tocar no celular */
       #histDlg .hpTop .xx { font-size: 28px; line-height: 1; min-width: 44px; min-height: 44px; padding: 0; }
       .hpH { display: block; font-size: 12.5px; color: var(--mut); overflow-wrap: anywhere; }
       .hpL { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 0 14px; }
@@ -2905,6 +2906,20 @@
       @media (min-width: 560px) {
         .hpRes { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
       }
+      /* janela "pedido mudou depois da entrega" (e descartar / apagar lista com entregas) */
+      #mudDlg { width: min(480px, 94vw); max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 32px); overflow-y: auto; top: env(safe-area-inset-top, 0px); bottom: env(safe-area-inset-bottom, 0px); margin: auto; }
+      #mudDlg h3 { margin: 0 0 6px; font-size: 17px; }
+      #mudDlg p { margin: 0 0 12px; }
+      .mdI { padding: 10px 0; border-top: 1px solid var(--line); }
+      .mdI > b { display: block; overflow-wrap: anywhere; }
+      .mdI > .mut { display: block; font-size: 13px; }
+      .mdOp { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+      .mdOp button { min-height: 44px; font-size: 14px; }
+      .mdOp button.on { border-color: var(--ac); color: var(--ac); font-weight: 600; }
+      .mdB { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; flex-wrap: wrap; }
+      .mdB button { min-height: 44px; }
+      .mdB.mdCol { flex-direction: column; align-items: stretch; }
+      @media (max-width: 380px) { .mdOp { grid-template-columns: 1fr; } }
       #histDlg > p.mut { padding: 12px 14px 16px; margin: 0; }
 </style>
   </head>
@@ -4653,6 +4668,32 @@
               return l;
             })
             .join("\n");
+        }
+        // a entrega já marcada acompanha o cliente (a mercadoria é a mesma, só mudou o nome)
+        const kDe = sem(de).trim(),
+          kPara = sem(para).trim();
+        if (n && kDe && kPara && kDe !== kPara) {
+          const ent = lj(K.ent, {});
+          if (ent[kDe]) {
+            const a = ent[kDe],
+              b = ent[kPara];
+            if (!b) ent[kPara] = a;
+            else if (!ehLegado(a) && !ehLegado(b)) {
+              // os dois já tinham entrega: junta item por item
+              for (const [ki, r] of Object.entries(a.it || {})) {
+                const y = b.it[ki];
+                if (!y) b.it[ki] = r;
+                else {
+                  y.ev = (y.ev || []).concat(r.ev || []);
+                  y.nao = r2((y.nao || 0) + (r.nao || 0));
+                  y.naoMv = (y.naoMv || []).concat(r.naoMv || []);
+                  y.fica = r2((y.fica || 0) + (r.fica || 0));
+                }
+              }
+            } else ent[kPara] = ehLegado(b) ? b : a;
+            delete ent[kDe];
+            lset(K.ent, JSON.stringify(ent));
+          }
         }
         return n;
       }
@@ -9239,8 +9280,12 @@
         edDepois = false; // redesenhar quando sair do campo (não redesenha embaixo do dedo)
       const edLinhas = () => linhas($("txt").value);
       function edGravar(L) {
+        const antes = $("txt").value,
+          nomes = typeof nomesClientes === "function" ? nomesClientes() : null;
         $("txt").value = L.filter((x) => x !== null).join("\n");
         render();
+        // item já entregue saiu do pedido ou diminuiu: pergunta se voltou para o estoque
+        if (typeof conferirMudancaEntrega === "function") conferirMudancaEntrega(antes, nomes);
       }
       const edItemTxt = (q, u, p) => `${fmt(q)} ${AB[u] || u} ${p}`;
       // onde termina o bloco de cada cabeçalho (até o próximo cabeçalho de qualquer cliente)
@@ -9427,7 +9472,7 @@
             return;
           }
           if (e.target.closest(".edDel")) {
-            if (!confirm(`Tirar ${c.nome} da lista?\n\nO pedido dele sai da lista atual. O estoque não muda.`)) return;
+            if (!confirm(`Tirar ${c.nome} da lista?\n\nO pedido dele sai da lista atual. Se ele já recebeu alguma coisa, o app pergunta se voltou para o estoque.`)) return;
             const L = edLinhas();
             for (const [a, b] of edBlocos(c)) for (let i = a; i <= b; i++) L[i] = null;
             ED_ABERTO = "";
@@ -9538,6 +9583,27 @@
                 mc = true;
               }
         if (mc) salvarComp();
+        // entregas já marcadas na lista aberta vão para o nome novo (senão o item voltaria a ficar "não entregue")
+        const ent = lj(K.ent, {});
+        let me = false;
+        for (const rec of Object.values(ent)) {
+          if (!rec) continue;
+          const mvs = [];
+          if (rec.it) {
+            if (renomearChaves(rec.it, de, para)) me = true;
+            for (const r of Object.values(rec.it)) {
+              for (const v of r.ev || []) mvs.push(...(v.mv || []));
+              mvs.push(...(r.naoMv || []));
+            }
+          } else mvs.push(...(rec.mv || [])); // registro antigo (cliente inteiro)
+          for (const x of mvs)
+            if (x && sem(x.n || "").trim() === de) {
+              x.n = para;
+              x.k = pk + "|" + x.u;
+              me = true;
+            }
+        }
+        if (me) lset(K.ent, JSON.stringify(ent));
         salvarEst();
         renderCpd();
         render();
@@ -9845,8 +9911,9 @@
           inicio = saldo, // estoque quando a lista começou (antes do primeiro movimento mostrado)
           naLista = ms.filter((m) => !depois(m)),
           soma = (f) => r2(naLista.filter(f).reduce((s, m) => s + m.d, 0));
-        const entrou = soma((m) => m.d > 0 && m.tipo !== "cont"),
-          saiu = Math.abs(soma((m) => m.d < 0 && m.tipo !== "cont")),
+        const entrou = soma((m) => m.d > 0 && m.tipo !== "cont" && m.tipo !== "volta"),
+          voltou = soma((m) => m.tipo === "volta"), // devolução de entrega: desconta da saída, não conta como entrada
+          saiu = r2(Math.abs(soma((m) => m.d < 0 && m.tipo !== "cont")) - voltou),
           perdeu = Math.abs(soma((m) => m.tipo === "perda")),
           ajuste = soma((m) => m.tipo === "cont"),
           final = aberta ? e.q : r2(inicio + entrou - saiu + ajuste); // conta fecha: começou + entrou − saiu ± contagem
@@ -9874,6 +9941,7 @@
               return { t: cli ? "Entrega para " + cli : "Entrega", extra: "" };
             }
             if (m.tipo === "in" && /^de /.test(nota)) return { t: "Compra " + nota, extra: "" };
+            if (m.tipo === "volta") return /^de /.test(nota) ? { t: "Voltou do pedido " + nota, extra: "" } : { t: "Voltou ao estoque", extra: nota };
             return { t: TIPO[m.tipo] || m.tipo, extra: nota };
           },
           // explicação: "Tinha 15, saíram 12, ficou 3"
@@ -9882,6 +9950,7 @@
             let x;
             if (m.tipo === "cont") x = `Contou e corrigiu: tinha ${qt(antes)}, ficou ${qt(apos)}`;
             else if (m.tipo === "perda") x = `Tinha ${qt(antes)}, ${vb(n, "perdeu", "perdeu")} ${fmt(n)}, ficou ${qt(apos)}`;
+            else if (m.tipo === "volta") x = `Tinha ${qt(antes)}, ${vb(n, "voltou", "voltaram")} ${fmt(n)}, ficou ${qt(apos)}`;
             else if (m.d < 0) x = `Tinha ${qt(antes)}, ${vb(n, "saiu", "saíram")} ${fmt(n)}, ficou ${qt(apos)}`;
             else x = `Tinha ${qt(antes)}, ${vb(n, "entrou", "entraram")} ${fmt(n)}, ficou ${qt(apos)}`;
             if (m.d < 0 && apos < 0 && m.tipo !== "cont") {
@@ -9902,9 +9971,15 @@
           );
         };
         const cel = (rot, n, obs) => `<div class="hpK"><span>${rot}</span><b>${qt(n)} <small>${esc(un)}</small></b>${obs ? `<small>${obs}</small>` : ""}</div>`;
+        // nome igual ao do topo do app ("Lista de 15/12"), e não a hora em que a lista nasceu
+        const qualLista = aberta
+          ? nomeVisivel() + " (aberta)"
+          : ult
+            ? (nomeAuto(ult.nome) && ult.dl ? "Lista de " + diaTxt(ult.dl) : ult.nome || "Lista fechada") + " (última, já fechada)"
+            : "Movimentos";
         d.innerHTML =
           `<div class="hpTop"><div><b class="hpN">${esc(cap(e.n))}</b>` +
-          `<div class="hpH">${aberta ? `Lista aberta (${esc(nomeLista || "lista atual")})` : ult ? `Última lista (${esc(ult.nome || "lista fechada")})` : "Movimentos"}</div></div>` +
+          `<div class="hpH">${esc(qualLista)}</div></div>` +
           `<button type="button" class="xx" data-hf aria-label="Fechar">×</button></div>` +
           (regs.length
             ? `<div class="hpL">` +
@@ -9934,6 +10009,287 @@
         const er = pn.closest(".er");
         if (er) histProduto(er.dataset.k);
       });
+
+      // =====================================================================
+      // Pedido mudou depois da entrega
+      //   Quando um item já entregue sai do pedido (ou a quantidade diminui), o app pergunta
+      //   o que aconteceu com o que já tinha saído do estoque:
+      //     "Voltou para o estoque": devolve (aparece no histórico como "Voltou do pedido de ...")
+      //     "Ficou com o cliente":   o estoque fica como está e o app não pergunta de novo
+      //     "Cancelar":              a mudança no pedido é desfeita
+      //   Só pergunta no aparelho de quem mexeu; a resposta fica gravada na entrega do cliente
+      //   (K.ent), então os outros aparelhos recebem pronto e não devolvem duas vezes.
+      // =====================================================================
+
+      // o que já saiu e não está mais no pedido: [{k, cli, ki, n, u, q}]
+      // nomes dos clientes na lista agora (cliK -> nome), para mostrar o nome certo de quem saiu da lista
+      function nomesClientes() {
+        const m = new Map();
+        for (const c of (ultimaCl || new Map()).values()) m.set(cliK(c), c.nome);
+        return m;
+      }
+      function sobrasEntrega(nomes) {
+        const ent = lj(K.ent, {}),
+          cls = new Map();
+        for (const c of (ultimaCl || new Map()).values()) cls.set(cliK(c), c);
+        const out = [];
+        for (const [k, rec] of Object.entries(ent)) {
+          if (!rec || ehLegado(rec) || !rec.it) continue;
+          const c = cls.get(k),
+            tots = new Map();
+          if (c) for (const x of itensCli(c)) tots.set(puK(x), r2((tots.get(puK(x)) || 0) + x.qtd));
+          for (const [ki, r] of Object.entries(rec.it)) {
+            const e = r2((r.ev || []).reduce((s, v) => s + (v.q || 0), 0)),
+              sobra = r2(e - (r.fica || 0) - (tots.get(ki) || 0));
+            if (sobra <= 0) continue;
+            const i = ki.lastIndexOf("|"),
+              v0 = (r.ev || []).find((v) => (v.mv || []).length),
+              n = v0 ? v0.mv[0].n : ki.slice(0, i);
+            out.push({ k, cli: c ? c.nome : (nomes && nomes.get(k)) || cap(k), ki, n, u: ki.slice(i + 1), q: sobra });
+          }
+        }
+        return out;
+      }
+
+      // devolve ao estoque "q" (na unidade do pedido) do que foi entregue no item ki, começando pela última entrega
+      function devolverSobra(ent, s, g) {
+        const rec = ent[s.k],
+          r = rec && rec.it && rec.it[s.ki];
+        if (!r) return;
+        let resto = s.q;
+        const evs = r.ev || [];
+        for (let i = evs.length - 1; i >= 0 && resto > 0; i--) {
+          const v = evs[i],
+            tira = Math.min(v.q, resto),
+            frac = v.q ? tira / v.q : 0;
+          for (const m of v.mv || []) {
+            const qv = r2(m.q * frac);
+            if (!qv) continue;
+            const e = get(ES, m.k) || { n: m.n, u: m.u, q: 0 },
+              antes = e.q;
+            e.q = r2(antes + qv);
+            ES[m.k] = e;
+            mov(g, "volta", e, r2(e.q - antes), "de " + s.cli);
+            m.q = r2(m.q - qv);
+            m.d = r2((m.d || 0) + qv); // d era negativo (saída); chega a 0 quando volta tudo
+          }
+          v.q = r2(v.q - tira);
+          resto = r2(resto - tira);
+          if (v.q <= 0) evs.splice(i, 1);
+        }
+        r.ev = evs;
+        if (!r.ev.length && !(r.nao > 0) && !(r.fica > 0)) delete rec.it[s.ki];
+        if (!Object.keys(rec.it).length) delete ent[s.k];
+      }
+
+      // janela: uma linha por item, com "Voltou para o estoque" / "Ficou com o cliente"; devolve Promise(Map ou null)
+      function perguntarSobras(sobras) {
+        return new Promise((ok) => {
+          let d = $("mudDlg");
+          if (!d) {
+            d = document.createElement("dialog");
+            d.id = "mudDlg";
+            document.body.appendChild(d);
+          }
+          const clis = [...new Set(sobras.map((s) => s.cli))],
+            un = (s) => AB[s.u] || s.u;
+          d.innerHTML =
+            `<h3>${clis.length === 1 ? `O pedido de ${esc(clis[0])} mudou depois da entrega` : "Pedidos mudaram depois da entrega"}</h3>` +
+            `<p class="mut">${sobras.length === 1 ? "Isto já tinha saído do estoque e não está mais no pedido." : "Isto já tinha saído do estoque e não está mais nos pedidos."} O que aconteceu?</p>` +
+            sobras
+              .map(
+                (s, i) =>
+                  `<div class="mdI" data-i="${i}"><b>${fmt(s.q)} ${esc(un(s))} ${esc(cap(s.n))}</b>${clis.length > 1 ? `<span class="mut">${esc(s.cli)}</span>` : ""}` +
+                  `<div class="mdOp"><button type="button" data-v="volta" class="on">Voltou para o estoque</button><button type="button" data-v="fica">Ficou com o cliente</button></div></div>`,
+              )
+              .join("") +
+            `<div class="mdB"><button type="button" id="mdCanc">Cancelar a mudança</button><button type="button" id="mdOk" class="pri">Confirmar</button></div>`;
+          const fim = (v) => {
+            d.onclick = null;
+            d.oncancel = null;
+            if (d.open) d.close();
+            ok(v);
+          };
+          d.onclick = (e) => {
+            const b = e.target.closest(".mdOp button");
+            if (b) {
+              for (const x of b.parentNode.children) x.classList.toggle("on", x === b);
+              return;
+            }
+            if (e.target.id === "mdCanc") fim(null);
+            if (e.target.id === "mdOk") {
+              const esc0 = new Map();
+              d.querySelectorAll(".mdI").forEach((el) => esc0.set(+el.dataset.i, el.querySelector(".mdOp .on").dataset.v));
+              fim(esc0);
+            }
+          };
+          d.oncancel = (e) => {
+            e.preventDefault(); // Esc / voltar do celular = cancelar a mudança
+            fim(null);
+          };
+          d.showModal();
+          const b0 = d.querySelector("#mdOk");
+          if (b0) b0.focus({ preventScroll: true });
+        });
+      }
+
+      // chamado depois que o texto da lista mudou (antes = texto anterior, para "Cancelar a mudança")
+      let mudPerguntando = false;
+      async function conferirMudancaEntrega(antes, nomes) {
+        if (mudPerguntando || !podeP("pedidos")) return;
+        const sobras = sobrasEntrega(nomes);
+        if (!sobras.length) return;
+        mudPerguntando = true;
+        try {
+          const r = await perguntarSobras(sobras);
+          if (!r) {
+            if (typeof antes === "string") {
+              $("txt").value = antes;
+              render();
+            }
+            toast("Mudança no pedido desfeita");
+            return;
+          }
+          const ent = lj(K.ent, {}),
+            g = Date.now();
+          let nv = 0;
+          sobras.forEach((s, i) => {
+            if (r.get(i) === "volta") {
+              devolverSobra(ent, s, g);
+              nv++;
+            } else {
+              const it = ent[s.k] && ent[s.k].it && ent[s.k].it[s.ki];
+              if (it) it.fica = r2((it.fica || 0) + s.q); // fica registrado: não pergunta de novo
+            }
+          });
+          lset(K.ent, JSON.stringify(ent));
+          salvarEst();
+          render();
+          toast(nv ? (nv === 1 ? "Voltou para o estoque" : `${nv} itens voltaram para o estoque`) : "Fica registrado que ficou com o cliente");
+        } finally {
+          mudPerguntando = false;
+        }
+      }
+
+      // caixa "Editar como texto": confere quando a pessoa sai da caixa
+      let mudTxtAntes = null,
+        mudTxtNomes = null;
+      function mudIniciar() {
+        const t = $("txt");
+        if (!t) return;
+        t.addEventListener("focus", () => {
+          mudTxtAntes = t.value;
+          mudTxtNomes = nomesClientes();
+        });
+        t.addEventListener("change", () => {
+          const a = mudTxtAntes,
+            nm = mudTxtNomes;
+          mudTxtAntes = t.value;
+          mudTxtNomes = nomesClientes();
+          if (a !== null && a !== t.value) conferirMudancaEntrega(a, nm);
+        });
+      }
+
+      // ---------- lista inteira (Descartar lista / Apagar consolidado) ----------
+      // quanto as entregas de um registro de entregas (K.ent ou o guardado no consolidado) tiraram do estoque
+      function entregasTiraram(ent) {
+        const m = new Map(); // chave do estoque -> {n, u, q}
+        const soma = (x, q) => {
+          if (!(q > 0)) return;
+          const y = m.get(x.k) || { n: x.n, u: x.u, q: 0 };
+          y.q = r2(y.q + q);
+          m.set(x.k, y);
+        };
+        for (const rec of Object.values(ent || {})) {
+          if (!rec) continue;
+          if (ehLegado(rec)) {
+            for (const x of rec.mv || []) soma(x, -(x.d || 0));
+            continue;
+          }
+          for (const r of Object.values(rec.it || {})) for (const v of r.ev || []) for (const x of v.mv || []) soma(x, -(x.d || 0));
+        }
+        return m;
+      }
+      // devolve ao estoque o que as entregas tiraram, com uma linha no histórico de cada produto
+      function devolverEntregas(m, nota) {
+        const g = Date.now();
+        for (const [k, x] of m) {
+          const e = get(ES, k) || { n: x.n, u: x.u, q: 0 },
+            antes = e.q;
+          e.q = r2(antes + x.q);
+          ES[k] = e;
+          mov(g, "volta", e, r2(e.q - antes), nota);
+        }
+      }
+      // janela simples com botões: devolve o valor do botão tocado (ou null em Cancelar / Esc)
+      function perguntarOpcoes(titulo, texto, ops) {
+        return new Promise((ok) => {
+          let d = $("mudDlg");
+          if (!d) {
+            d = document.createElement("dialog");
+            d.id = "mudDlg";
+            document.body.appendChild(d);
+          }
+          d.innerHTML =
+            `<h3>${esc(titulo)}</h3><p class="mut">${esc(texto)}</p>` +
+            `<div class="mdB mdCol">${ops.map((o) => `<button type="button" data-v="${o.v}"${o.pri ? ' class="pri"' : ""}>${esc(o.t)}</button>`).join("")}<button type="button" data-v="">Cancelar</button></div>`;
+          const fim = (v) => {
+            d.onclick = null;
+            d.oncancel = null;
+            if (d.open) d.close();
+            ok(v || null);
+          };
+          d.onclick = (e) => {
+            const b = e.target.closest("button[data-v]");
+            if (b) fim(b.dataset.v);
+          };
+          d.oncancel = (e) => {
+            e.preventDefault();
+            fim(null);
+          };
+          d.showModal();
+        });
+      }
+      // pergunta o que fazer com as entregas de uma lista que vai sumir; null = cancelar tudo
+      //   rows = o que o Fechar lista descontou (consolidado); entra na mesma conta
+      async function perguntarEntregasDaLista(ent, nomeLista0, rows) {
+        const m = entregasTiraram(ent);
+        for (const r of rows || [])
+          if (r && r.d < 0) {
+            const y = m.get(r.k) || { n: r.n, u: r.u, q: 0 };
+            y.q = r2(y.q - r.d);
+            m.set(r.k, y);
+          }
+        if (!m.size) return "nada";
+        const ncli = Object.values(ent || {}).filter(Boolean).length;
+        return perguntarOpcoes(
+          "Essa lista tem entregas feitas",
+          rows
+            ? "O que essa lista tirou do estoque (entregas e o desconto ao fechar):"
+            : `${ncli === 1 ? "1 cliente já recebeu" : ncli + " clientes já receberam"} mercadoria dessa lista, e isso saiu do estoque. O que foi entregue:`,
+          [
+            { v: "volta", t: "Volta para o estoque", pri: false },
+            { v: "fica", t: "Fica fora do estoque (saiu mesmo)", pri: false },
+          ],
+        ).then((v) => (v === "volta" ? (devolverEntregas(m, (nomeLista0 || "Lista") + (rows ? " apagada" : " descartada")), "volta") : v));
+      }
+
+      // Apagar consolidado: pergunta se o que a lista tirou do estoque volta
+      async function apagarConsolidadoPerguntando(c) {
+        let ent = {};
+        try {
+          ent = JSON.parse(c.ent || "{}") || {};
+        } catch (e) {}
+        const v = await perguntarEntregasDaLista(ent, c.nome, c.rows || []);
+        if (!v) return; // cancelou: nada é apagado
+        finTirarLista(String(c.id));
+        CONS = CONS.filter((x) => x.id !== c.id);
+        salvarCons();
+        if (v === "volta") salvarEst();
+        renderCons();
+        render();
+        toast(v === "volta" ? "Consolidado apagado e estoque devolvido" : "Consolidado apagado");
+      }
 
       function toast(m) {
         const t = $("toast");
@@ -10286,6 +10642,7 @@
       }
       $("txt").addEventListener("input", render);
       edIniciar();
+      mudIniciar();
       $("novo").addEventListener("input", render);
       $("salvar").onclick = () => {
         if (!$("novo").value.trim()) {
@@ -10342,7 +10699,7 @@
       };
       $("nome").onclick = () => nomeAbrir();
 
-      $("limpar").onclick = () => {
+      $("limpar").onclick = async () => {
         if (!lin().join("").trim()) {
           nomeLista = novoNome();
           render();
@@ -10353,10 +10710,15 @@
         } // tela já vazia (ex.: depois de Consolidar): só começa uma lista nova
         if (
           !confirm(
-            "Descartar a lista atual?\n\nOs pedidos dela são apagados e não vão para os Consolidados. O estoque não muda.\n\nSe precisar de volta depois, só pelo backup diário da planilha.\n\nPara terminar a rodada normalmente, use Fechar lista na etapa 5.",
+            "Descartar a lista atual?\n\nOs pedidos dela são apagados e não vão para os Consolidados. Se já houve entregas, o app pergunta se voltam para o estoque.\n\nSe precisar de volta depois, só pelo backup diário da planilha.\n\nPara terminar a rodada normalmente, use Fechar lista na etapa 5.",
           )
         )
           return;
+        {
+          const v = await perguntarEntregasDaLista(lj(K.ent, {}), nomeVisivel());
+          if (!v) return; // Cancelar: a lista continua como estava
+          if (v === "volta") salvarEst();
+        }
         adicionar($("novo").value);
         $("txt").value = "";
         limparDia();
@@ -10793,6 +11155,7 @@
         corr: "Correção de conferência",
         conv: "Conversão de unidade",
         apag: "Compra apagada",
+        volta: "Voltou do pedido",
       };
       const tabR = (n, u) => {
         const r = rend(n);
@@ -11535,13 +11898,10 @@
           b.dataset.a === "del" &&
           podeP("apagarConsolidado") &&
           confirm(
-            'Apagar "' + c.nome + '" dos Consolidados?\n\nAs vendas dessa lista saem do Financeiro. O estoque e as compras não mudam.\n\nPara só tirar dias antigos das contas, sem apagar nada, use "Contar a partir de" no fim da aba Financeiro.',
+            'Apagar "' + c.nome + '" dos Consolidados?\n\nAs vendas dessa lista saem do Financeiro. As compras não mudam; o app pergunta se o que ela tirou do estoque volta.\n\nPara só tirar dias antigos das contas, sem apagar nada, use "Contar a partir de" no fim da aba Financeiro.',
           )
         ) {
-          finTirarLista(String(c.id));
-          CONS = CONS.filter((x) => x.id !== c.id);
-          salvarCons();
-          renderCons();
+          apagarConsolidadoPerguntando(c);
         }
       };
       // Zerar lista (aba Compra): tira os pedidos da tela; ficam guardados no Histórico e o estoque não muda
