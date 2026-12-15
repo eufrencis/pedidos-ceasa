@@ -2884,7 +2884,8 @@
       .hpL:focus { outline: none; }
       #histDlg[open] { display: flex; flex-direction: column; }
       .hpTop { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; padding: 14px 14px 10px; border-bottom: 1px solid var(--line); }
-      .hpN { font-size: 17px; }
+            /* × de fechar do histórico: maior e mais fácil de tocar no celular */
+      #histDlg .hpTop .xx { font-size: 28px; line-height: 1; min-width: 44px; min-height: 44px; padding: 0; }
       .hpH { display: block; font-size: 12.5px; color: var(--mut); overflow-wrap: anywhere; }
       .hpL { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 0 14px; }
       .hpR { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14.5px; }
