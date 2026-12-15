@@ -9771,7 +9771,7 @@
             dl: dataLista(),
             lid: lget(K.lid) || "",
           });
-          for (const x of its) movEst("in", x.k, x.e.n, x.e.u, r2(-x.e.q));
+          for (const x of its) movEst("in", x.k, x.e.n, x.e.u, r2(-x.e.q), false, "de " + cap(f) + " (acerto ao fechar)");
           const mapa = {};
           for (const x of its) if (x.pv !== null && x.pv !== undefined) mapa[pcK(x.e.n, x.e.u)] = x.pv;
           if (Object.keys(mapa).length && typeof podePC === "function" && podePC()) pcGravar(id, mapa);
@@ -9788,19 +9788,29 @@
       function histProduto(k) {
         const e = get(ES, k);
         if (!e) return;
+        // Qual lista mostrar: a aberta (tem pedido) ou, sem lista aberta, a última fechada.
+        // O id da lista é a hora em que ela nasceu: movimento antigo, gravado sem a marca da lista,
+        // entra pela hora (do nascimento da lista até agora, ou até o fechamento).
         const lid = lget(K.lid) || "",
-          ms = MV.filter((m) => m.k === k && m.l !== undefined && m.l === lid); // movimentos antigos (sem lista) ficam de fora
+          aberta = !!linhas($("txt").value).join("").trim(), // tem pedido salvo na lista
+          ult = !aberta && typeof CONS !== "undefined" ? CONS[0] : null,
+          alvo = aberta ? lid : ult ? ult.lid || "" : "",
+          ini = +alvo || 0,
+          fim = ult ? ult.t || ult.id || Infinity : Infinity,
+          daLista = (m) => (m.l !== undefined ? m.l === alvo && (!!alvo || aberta) : ini > 0 && m.t >= ini && m.t <= fim),
+          depois = (m) => !!ult && m.t > fim, // sem lista aberta: o que aconteceu depois do fechamento
+          ms = MV.filter((m) => m.k === k && (daLista(m) || depois(m)));
         let saldo = e.q;
-        const linhas = ms.map((m) => {
-          const depois = saldo;
+        const regs = ms.map((m) => {
+          const apos = saldo; // saldo logo depois deste movimento
           saldo = r2(saldo - m.d);
-          return { m, depois };
+          return { m, apos };
         });
         const un = AB[e.u] || e.u,
-          soma = (f) => r2(ms.filter(f).reduce((s, m) => s + m.d, 0));
+          soma = (f) => r2(ms.filter((m) => !depois(m) && f(m)).reduce((s, m) => s + m.d, 0));
         const entrou = soma((m) => m.d > 0 && m.tipo !== "cont"),
-          saiu = -soma((m) => m.d < 0 && m.tipo === "entrega"),
-          perdeu = -soma((m) => m.tipo === "perda"),
+          saiu = Math.abs(soma((m) => m.d < 0 && m.tipo === "entrega")),
+          perdeu = Math.abs(soma((m) => m.tipo === "perda")),
           ajuste = soma((m) => m.tipo === "cont");
         let d = $("histDlg");
         if (!d) {
@@ -9815,19 +9825,19 @@
         d.innerHTML =
           `<div class="hpTop"><div><b class="hpN">${esc(cap(e.n))}</b><div class="mut">Agora: <b class="${e.q < 0 ? "neg" : ""}">${fmt(e.q)} ${esc(un)}</b></div></div>` +
           `<button type="button" class="xx" data-hf aria-label="Fechar">×</button></div>` +
-          `<p class="mut hpSub">Movimentos da lista aberta (${esc(nomeLista || "lista atual")})</p>` +
-          (linhas.length
+          `<p class="mut hpSub">${aberta ? `Movimentos da lista aberta (${esc(nomeLista || "lista atual")})` : ult ? `Movimentos da última lista (${esc(ult.nome || "lista fechada")})` : "Movimentos"}</p>` +
+          (regs.length
             ? `<div class="hpL">` +
-              linhas
+              regs
                 .map(
-                  ({ m, depois }) =>
-                    `<div class="hpR"><div class="hpT"><span class="mut">${hora(m.t)}</span> <b>${esc(TIPO[m.tipo] || m.tipo)}</b>${m.nota ? `<div class="mut hpNota">${esc(m.nota)}</div>` : ""}</div>` +
-                    `<div class="hpQ"><span class="${m.d < 0 ? "neg" : "pos"}">${m.d > 0 ? "+" : "−"}${fmt(Math.abs(m.d))}</span><span class="mut"> → ${fmt(depois)}</span></div></div>`,
+                  ({ m, apos }) =>
+                    `<div class="hpR"><div class="hpT"><span class="mut">${hora(m.t)}</span> <b>${esc(TIPO[m.tipo] || m.tipo)}</b>${depois(m) ? ' <span class="selo">depois do fechamento</span>' : ""}${m.nota ? `<div class="mut hpNota">${esc(m.nota)}</div>` : ""}</div>` +
+                    `<div class="hpQ"><span class="${m.d < 0 ? "neg" : "pos"}">${m.d > 0 ? "+" : "−"}${fmt(Math.abs(m.d))}</span><span class="mut"> → ${fmt(apos)}</span></div></div>`,
                 )
                 .join("") +
               `</div>` +
-              `<p class="hpRes">Nesta lista: entrou ${fmt(entrou)}, saiu ${fmt(saiu)}${perdeu ? `, perdeu ${fmt(perdeu)}` : ""}${ajuste ? `, contagem ${ajuste > 0 ? "+" : "−"}${fmt(Math.abs(ajuste))}` : ""} (${esc(un)})</p>`
-            : `<p class="mut">Nenhum movimento deste produto na lista aberta.</p>`);
+              `<p class="hpRes">${aberta ? "Nesta lista" : "Na última lista"}: entrou ${fmt(entrou)}, saiu ${fmt(saiu)}${perdeu ? `, perdeu ${fmt(perdeu)}` : ""}${ajuste ? `, contagem ${ajuste > 0 ? "+" : "−"}${fmt(Math.abs(ajuste))}` : ""} (${esc(un)})</p>`
+            : `<p class="mut">Nenhum movimento deste produto ${aberta ? "na lista aberta" : "na última lista"}.</p>`);
         d.showModal();
       }
       $("est").addEventListener("click", (ev) => {
@@ -10794,7 +10804,7 @@
         });
         if (MV.length > 300) MV.length = 300;
       }
-      function movEst(a, k, n, u, v, jaPerguntou) {
+      function movEst(a, k, n, u, v, jaPerguntou, nota) {
         // a: in (compra), perda, cont (contagem)
         const x = get(ES, k) || { n, u, q: 0 },
           antes = x.q;
@@ -10808,7 +10818,7 @@
                 : Math.max(0, r2(antes - v))
               : r2(v);
         ES[k] = x;
-        mov(Date.now(), a, x, r2(x.q - antes));
+        mov(Date.now(), a, x, r2(x.q - antes), nota);
         salvarEst();
         toast(TIPO[a] + " registrada: " + n);
       }
@@ -12852,7 +12862,8 @@ Ele continua em "Falta comprar".`)) return;
                 q *= fatorU(x.p, u); // conversão (encadeada) para a unidade base
                 u = baseTab(x.p);
               }
-              movEst("in", sem(x.p) + "|" + u, x.p, u, q);
+              const fo = x.f || (c.f !== "A informar" ? c.f : ""); // fornecedor, para o histórico do produto
+              movEst("in", sem(x.p) + "|" + u, x.p, u, q, false, fo ? "de " + cap(fo) : "");
             }
         if (c.auto) {
           // compra montada pelo Comprei: separa uma compra conferida para cada fornecedor
