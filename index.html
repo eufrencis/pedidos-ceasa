@@ -2877,7 +2877,11 @@
       .cadDes { margin-top: 10px; }
       .cadDes summary { cursor: pointer; color: var(--mut); font-size: 14px; padding: 6px 0; }
       #est .pn { cursor: pointer; } /* tocar no nome abre o histórico (no PC, a seta vira a mãozinha) */
-      #histDlg { width: min(560px, 96vw); max-height: 90vh; max-height: 90dvh; padding: 0; overflow: hidden; }
+      /* no iPhone a faixa da hora e a barra de baixo são do sistema (borram o que fica embaixo):
+         a janela ocupa só o espaço livre entre elas */
+      #histDlg { width: min(560px, 96vw); max-height: 90vh; max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 32px); padding: 0; overflow: hidden;
+        margin: auto; top: env(safe-area-inset-top, 0px); bottom: env(safe-area-inset-bottom, 0px); }
+      .hpL:focus { outline: none; }
       #histDlg[open] { display: flex; flex-direction: column; }
       .hpTop { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; padding: 14px 14px 10px; border-bottom: 1px solid var(--line); }
       .hpN { font-size: 17px; }
@@ -9916,6 +9920,12 @@
               `</div>`
             : `<p class="mut">Nenhum movimento deste produto ${aberta ? "na lista aberta" : "na última lista"}. Estoque agora: ${qt(e.q)} ${esc(un)}.</p>`);
         d.showModal();
+        // o iPhone marca o × como selecionado ao abrir (fica com contorno verde): o foco vai para a lista
+        const rolo = d.querySelector(".hpL");
+        if (rolo) {
+          rolo.tabIndex = -1;
+          rolo.focus({ preventScroll: true });
+        } else if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       }
       $("est").addEventListener("click", (ev) => {
         const pn = ev.target.closest(".pn");
