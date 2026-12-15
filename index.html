@@ -2856,6 +2856,21 @@
       #gate.carr #gLogo { width: min(290px, 76vw); height: auto; margin-bottom: 22px; }
       #gErr { color: var(--mut); }
       #gErr.erro { color: var(--erri); }
+      .hsa .xx { font-size: 22px; line-height: 1; min-width: 36px; }
+      .cadDes { margin-top: 10px; }
+      .cadDes summary { cursor: pointer; color: var(--mut); font-size: 14px; padding: 6px 0; }
+      #est .pn { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+      #histDlg { width: min(520px, 96vw); max-height: 88vh; padding: 14px; }
+      .hpTop { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+      .hpN { font-size: 17px; }
+      .hpSub { margin: 8px 0 6px; font-size: 13px; }
+      .hpR { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+      .hpT { min-width: 0; }
+      .hpNota { font-size: 12.5px; overflow-wrap: anywhere; }
+      .hpQ { white-space: nowrap; font-variant-numeric: tabular-nums; }
+      .hpQ .pos { color: var(--ac); font-weight: 600; }
+      .hpQ .neg, #histDlg b.neg { color: var(--erri); font-weight: 600; }
+      .hpRes { margin: 10px 0 0; font-size: 14px; }
 </style>
   </head>
   <body>
@@ -4924,7 +4939,6 @@
         }
         return m;
       }
-      const precisaCli = (c) => paraEstoque(c);
 
       const ehLegado = (rec) => !!rec && !rec.it; // registro do formato antigo (cliente inteiro)
       // itens selecionados para "Entregar selecionados" (só neste aparelho; não vai para a nuvem): {cliente: Set(produto|unidade)}
@@ -5863,10 +5877,40 @@
       const cadastro = () => lj(K.clis, {});
       const salvarCadastro = (c) => lset(K.clis, JSON.stringify(c));
       const nomeK = (n) => sem(n).trim();
+      // Desativar (no lugar de excluir): o cliente some das listas e sugestões, mas o cadastro fica
+      // guardado (com os nomes juntados), para o Financeiro continuar somando certo e dar para reativar.
+      // x.inat = true marca o desativado. Daqui para baixo, "cadastro" quer dizer só os ativos,
+      // a não ser nas funções com "Desat" ou "Todos" no nome.
+      const cliAtivo = (x) => !!x && !x.inat;
       function cliPorNome(nome) {
+        const k = nomeK(nome);
+        for (const [id, x] of Object.entries(cadastro())) if (cliAtivo(x) && nomeK(x.nome) === k) return { id, ...x };
+        return null;
+      }
+      // ativo ou desativado
+      function cliPorNomeTodos(nome) {
         const k = nomeK(nome);
         for (const [id, x] of Object.entries(cadastro())) if (nomeK(x.nome) === k) return { id, ...x };
         return null;
+      }
+      // desativado com o mesmo nome (ou um nome que tinha sido juntado a ele)
+      function cliMesmoDesat(nome) {
+        const j = nomeJunto(nome);
+        if (!j) return null;
+        for (const [id, x] of Object.entries(cadastro()))
+          if (!cliAtivo(x) && (nomeJunto(x.nome) === j || (x.junt || []).some((n) => nomeJunto(n) === j))) return { id, ...x };
+        return null;
+      }
+      // reativa (se estiver desativado) o cliente com esse nome; devolve true se reativou
+      function cliReativar(nome) {
+        const x = cliPorNomeTodos(nome);
+        if (!x || cliAtivo(x)) return false;
+        const c = cadastro();
+        delete c[x.id].inat;
+        delete c[x.id].ti;
+        salvarCadastro(c);
+        toast(`${x.nome} reativado`);
+        return true;
       }
       const confirmado = (nome) => !!cliPorNome(nome);
       // nome sem espaço nem pontuação: "Jade - leileane 43" e "Jade-leileane43" viram o mesmo
@@ -5877,14 +5921,21 @@
         const j = nomeJunto(nome);
         if (!j) return null;
         for (const [id, x] of Object.entries(cadastro()))
-          if (nomeJunto(x.nome) === j || (x.junt || []).some((n) => nomeJunto(n) === j)) return { id, ...x };
+          if (cliAtivo(x) && (nomeJunto(x.nome) === j || (x.junt || []).some((n) => nomeJunto(n) === j))) return { id, ...x };
         return null;
       }
       // clientes do cadastro com nome parecido (erro de digitação), o mais parecido primeiro
       function cliParecidos(nome) {
+        return parecidosEm(nome, nomesCadastro());
+      }
+      // os desativados parecidos (no máximo 2): aparecem depois dos ativos, marcados "(desativado)"
+      function cliParecidosDesat(nome) {
+        return parecidosEm(nome, nomesDesat()).slice(0, 2);
+      }
+      function parecidosEm(nome, nomes) {
         const k = nomeJunto(nome);
         if (!k) return [];
-        return nomesCadastro()
+        return nomes
           .map((n) => {
             const kn = nomeJunto(n),
               d = distNome(k, kn),
@@ -5906,6 +5957,13 @@
       }
       function nomesCadastro() {
         return Object.values(cadastro())
+          .filter(cliAtivo)
+          .map((x) => x.nome)
+          .sort((a, b) => a.localeCompare(b, "pt-BR"));
+      }
+      function nomesDesat() {
+        return Object.values(cadastro())
+          .filter((x) => !cliAtivo(x))
           .map((x) => x.nome)
           .sort((a, b) => a.localeCompare(b, "pt-BR"));
       }
@@ -5915,6 +5973,7 @@
         if (!nome) return "";
         const ja = cliPorNome(nome);
         if (ja) return ja.nome;
+        if (cliReativar(nome)) return cliPorNome(nome).nome; // já existia, desativado: reativa em vez de duplicar
         const c = cadastro();
         c["c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)] = { nome, t: Date.now() };
         salvarCadastro(c);
@@ -6060,9 +6119,12 @@
         const msg = esc(c.nome),
           escrito = esc(confOrig.get(cliK(c)) || c.nome), // o que veio na mensagem, mesmo depois de trocar no texto
           k = esc(cliK(c)),
-          outros = nomesCadastro()
-            .map((n) => `<option value="${esc(n)}">${esc(n)}</option>`)
-            .join(""),
+          desN = nomesDesat(),
+          outros =
+            nomesCadastro()
+              .map((n) => `<option value="${esc(n)}">${esc(n)}</option>`)
+              .join("") +
+            (desN.length ? `<optgroup label="Desativados">${desN.map((n) => `<option value="${esc(n)}">${esc(n)} (desativado)</option>`).join("")}</optgroup>` : ""),
           sel = outros
             ? `<select data-a="outro" aria-label="Escolher outro cliente"><option value="">Outro cliente…</option>${outros}</select>`
             : "";
@@ -6089,6 +6151,16 @@
             novoExtrasDepois(c) +
             `</div>`
           );
+        const des = cliMesmoDesat(c.nome);
+        if (des)
+          return (
+            `<div class="cf" data-k="${k}" data-msg="${msg}"><span class="mut">Na mensagem: ${msg}</span>` +
+            `<div class="cfQ"><b>${esc(des.nome)}</b> está desativado. Reativar?</div><div class="mut cfIt">${esc(resumoItens(c))}</div>` +
+            cliEsperando(c) +
+            `<div class="cfAc"><button data-a="conf" data-nome="${esc(des.nome)}" class="pri">Reativar e confirmar</button>${sel}</div>` +
+            novoExtrasDepois(c) +
+            `</div>`
+          );
         return (
           `<div class="cf" data-k="${k}" data-msg="${msg}"><div class="cfTop"><span class="mut">Na mensagem: ${msg}</span><span class="selo sem">cliente novo</span></div>` +
           `<input class="cfNome" value="${msg}" aria-label="Nome do cliente para cadastrar"><div class="mut cfIt">${esc(resumoItens(c))}</div>` +
@@ -6110,10 +6182,17 @@
           ops = [];
         if (ia) ops.push(ia);
         for (const n of par) if (!ia || nomeK(n) !== nomeK(ia)) ops.push(n);
+        const des = cliParecidosDesat(c.nome),
+          desH = des.map((n) => `<button data-a="conf" data-nome="${esc(n)}">${esc(n)} (desativado)</button>`).join("");
+        if (!ops.length && des.length)
+          return (
+            `<div class="cfPar"><div class="cfParQ">Parece ser ${des.length === 1 ? "este cliente desativado" : "um destes clientes desativados"}:</div>` +
+            `<div class="cfParL">${desH}</div></div>`
+          );
         if (!ops.length) return "";
         const selo = '<span class="selo iaS">IA</span>',
           soIa = (n) => ia && nomeK(n) === nomeK(ia) && !par.some((x) => nomeK(x) === nomeK(ia));
-        if (ops.length === 1) {
+        if (ops.length === 1 && !des.length) {
           const n = ops[0];
           return (
             `<div class="cfPar"><div class="cfParQ">Parece ser <b>${esc(n)}</b>${ia ? " " + selo : ""}</div>` +
@@ -6132,6 +6211,7 @@
                 : `<button data-a="conf" data-nome="${esc(n)}">${esc(n)}${ia && nomeK(n) === nomeK(ia) ? " " + selo : ""}</button>`,
             )
             .join("") +
+          desH +
           `</div></div>`
         );
       }
@@ -6197,8 +6277,10 @@
             toast("Escreva o nome do cliente");
             return;
           }
-          const mesmo = cliMesmo(nome);
+          const mesmo = cliMesmo(nome),
+            mesmoDes = !mesmo && cliMesmoDesat(nome);
           if (mesmo) alvo = mesmo.nome; // só mudou espaço/pontuação: é o mesmo cliente
+          else if (mesmoDes && confirm(`"${mesmoDes.nome}" já existe, desativado.\n\nReativar em vez de cadastrar outro?`)) alvo = mesmoDes.nome;
           else {
             const par = cliParecidos(nome);
             if (par.length && !confirm(`Já existe cliente com nome parecido:\n\n${par.join("\n")}\n\nCadastrar "${nome}" como cliente novo mesmo assim?`)) return;
@@ -6215,6 +6297,7 @@
           return;
         }
         if (!alvo) return;
+        cliReativar(alvo); // escolheu um desativado: volta a ser ativo
         if (naLista) {
           // cliente da lista atual: passa a usar o nome do cadastro
           if (nomeK(alvo) !== k || alvo !== msg) renomearCliente(msg, alvo);
@@ -6251,22 +6334,38 @@
       function renderCadastro() {
         const busca = nomeK($("cadBusca").value || ""),
           podeMexer = pode("editar", "clientes"),
-          lista = Object.entries(cadastro())
+          todos = Object.entries(cadastro())
             .filter(([, x]) => !busca || nomeK(x.nome).includes(busca))
-            .sort((a, b) => a[1].nome.localeCompare(b[1].nome, "pt-BR"));
-        $("cadN").textContent = Object.keys(cadastro()).length;
-        $("cadLista").innerHTML = lista.length
-          ? lista
-              .map(
-                ([id, x]) =>
-                  `<div class="sv" data-id="${esc(id)}"><b>${esc(x.nome)}</b>` +
-                  (podeMexer
-                    ? `<div class="hsa"><button data-a="ren">Renomear</button><button data-a="exc" class="xx" aria-label="Excluir ${esc(x.nome)}" title="Excluir">🗑</button></div>`
-                    : "") +
-                  `</div>`,
-              )
-              .join("")
-          : `<p class="mut">${busca ? "Nenhum cliente encontrado." : "Nenhum cliente cadastrado ainda. Eles entram aqui ao confirmar um pedido."}</p>`;
+            .sort((a, b) => a[1].nome.localeCompare(b[1].nome, "pt-BR")),
+          lista = todos.filter(([, x]) => cliAtivo(x)),
+          desat = todos.filter(([, x]) => !cliAtivo(x));
+        $("cadN").textContent = Object.values(cadastro()).filter(cliAtivo).length;
+        $("cadLista").innerHTML =
+          (lista.length
+            ? lista
+                .map(
+                  ([id, x]) =>
+                    `<div class="sv" data-id="${esc(id)}"><b>${esc(x.nome)}</b>` +
+                    (podeMexer
+                      ? `<div class="hsa"><button data-a="ren">Renomear</button><button data-a="exc" class="xx" aria-label="Desativar ${esc(x.nome)}" title="Desativar">×</button></div>`
+                      : "") +
+                    `</div>`,
+                )
+                .join("")
+            : `<p class="mut">${busca ? "Nenhum cliente encontrado." : "Nenhum cliente cadastrado ainda. Eles entram aqui ao confirmar um pedido."}</p>`) +
+          // desativados: guardados, fora das listas; dá para reativar
+          (desat.length
+            ? `<details class="cadDes"${busca ? " open" : ""}><summary>Desativados (${desat.length})</summary>` +
+              desat
+                .map(
+                  ([id, x]) =>
+                    `<div class="sv" data-id="${esc(id)}"><span class="mut">${esc(x.nome)}</span>` +
+                    (podeMexer ? `<div class="hsa"><button data-a="reat">Reativar</button></div>` : "") +
+                    `</div>`,
+                )
+                .join("") +
+              `</details>`
+            : "");
         $("cadNovoBox").style.display = podeMexer ? "" : "none";
       }
       $("cadAbrir").onclick = () => {
@@ -6283,6 +6382,15 @@
           toast("Esse cliente já está cadastrado");
           return;
         }
+        // igual ou muito parecido com um desativado: oferece reativar em vez de criar outro
+        const des = cliMesmoDesat(n) || (cliParecidosDesat(n)[0] && cliPorNomeTodos(cliParecidosDesat(n)[0]));
+        if (des && confirm(`Já existe "${des.nome}", desativado.\n\nReativar em vez de criar outro?`)) {
+          cliReativar(des.nome);
+          $("cadNovo").value = "";
+          renderCadastro();
+          render();
+          return;
+        }
         cadastrar(n);
         $("cadNovo").value = "";
         renderCadastro();
@@ -6296,13 +6404,21 @@
           x = c[id];
         if (!x) return;
         if (b.dataset.a === "exc") {
-          if (!confirm(`Excluir "${x.nome}" do cadastro?\n\nOs pedidos dele na lista atual ficam aguardando confirmação.`)) return;
-          delete c[id];
+          if (
+            !confirm(
+              `Desativar "${x.nome}"?\n\nEle sai das listas e das sugestões. O histórico, o Financeiro e os nomes juntados continuam guardados, e dá para reativar em "Desativados".\n\nSe ele tiver pedido na lista atual, o pedido fica aguardando confirmação.`,
+            )
+          )
+            return;
+          c[id] = { ...x, inat: true, ti: Date.now() };
           salvarCadastro(c);
+        } else if (b.dataset.a === "reat") {
+          cliReativar(x.nome);
         } else {
           const novo = (prompt("Novo nome do cliente", x.nome) || "").replace(/\s+/g, " ").trim();
           if (!novo || novo === x.nome) return;
-          const outro = cliPorNome(novo);
+          const outro = cliPorNomeTodos(novo);
+          if (outro && !cliAtivo(outro)) cliReativar(outro.nome); // juntar com um desativado: ele volta
           if (outro && outro.id !== id) {
             // nome de outro cliente: oferece juntar os dois num só
             if (
@@ -6602,22 +6718,9 @@
         const s = iaLer()["c|" + nomeK(c.nome)];
         return s && !s.rej && s.tipo === "cadastrado" && cliPorNome(s.cliente) ? cliPorNome(s.cliente).nome : "";
       }
-      // (antigo) dica da IA no cartão de "cliente novo"
-      function iaDicaCliente(c) {
-        const s = iaLer()["c|" + nomeK(c.nome)];
-        if (!s || s.rej || s.tipo !== "cadastrado" || !cliPorNome(s.cliente)) return "";
-        return (
-          `<div class="cfIa">A IA acha que é <b>${esc(s.cliente)}</b>` +
-          (ehDono()
-            ? ` <button data-a="conf" data-nome="${esc(s.cliente)}">Sim, é esse</button>`
-            : ` <span class="mut">(o dono confirma)</span>`) +
-          `</div>`
-        );
-      }
-
       function acaoIa(b) {
         if (!ehDono()) {
-          toast("Só o dono aceita as sugestões da IA");
+          toast("Você não tem permissão para confirmar sugestões da IA");
           return;
         }
         const g = iaLer(),
@@ -6838,14 +6941,38 @@
       const fornK = (n) => sem(n).replace(/\s+/g, " ").trim();
       const fornLimpo = (n) => String(n || "").replace(/\s+/g, " ").trim();
       const fornValido = (n) => !!fornK(n) && fornK(n) !== "a informar";
+      // desativado (x.inat): some das listas e sugestões, mas fica guardado e dá para reativar
+      const fornAtivo = (x) => !!x && !x.inat;
       function fornPorNome(nome) {
+        const k = fornK(nome);
+        for (const [id, x] of Object.entries(fornCad())) if (fornAtivo(x) && fornK(x.nome) === k) return { id, ...x };
+        return null;
+      }
+      function fornPorNomeTodos(nome) {
         const k = fornK(nome);
         for (const [id, x] of Object.entries(fornCad())) if (fornK(x.nome) === k) return { id, ...x };
         return null;
       }
+      function fornReativar(nome) {
+        const x = fornPorNomeTodos(nome);
+        if (!x || fornAtivo(x)) return false;
+        const c = fornCad();
+        delete c[x.id].inat;
+        delete c[x.id].ti;
+        fornSalvar(c);
+        toast(`${x.nome} reativado`);
+        return true;
+      }
+      function fornNomesDesat() {
+        return Object.values(fornCad())
+          .filter((x) => !fornAtivo(x))
+          .map((x) => x.nome)
+          .sort((a, b) => a.localeCompare(b, "pt-BR"));
+      }
       function fornNomes() {
         const vistos = new Set(); // dois celulares podem cadastrar o mesmo nome ao mesmo tempo
         return Object.values(fornCad())
+          .filter(fornAtivo)
           .map((x) => x.nome)
           .filter((n) => !vistos.has(fornK(n)) && vistos.add(fornK(n)))
           .sort((a, b) => a.localeCompare(b, "pt-BR"));
@@ -6856,6 +6983,7 @@
         if (!fornValido(nome)) return nome;
         const ja = fornPorNome(nome);
         if (ja) return ja.nome;
+        if (fornReativar(nome)) return fornPorNome(nome).nome; // já existia, desativado: reativa
         const c = fornCad();
         c["f" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)] = { nome: cap(nome), t: Date.now() };
         fornSalvar(c);
@@ -6922,13 +7050,16 @@
             x = c[id];
           if (!x) return;
           if (b.dataset.a === "exc") {
-            if (!confirm(`Tirar "${x.nome}" do cadastro?\n\nAs compras antigas continuam com esse nome.`)) return;
-            delete c[id];
+            if (!confirm(`Desativar "${x.nome}"?\n\nEle sai das listas e das sugestões. As compras antigas continuam com esse nome, e dá para reativar em "Desativados".`)) return;
+            c[id] = { ...x, inat: true, ti: Date.now() };
             fornSalvar(c);
+          } else if (b.dataset.a === "reat") {
+            fornReativar(x.nome);
           } else {
             const novo = cap(fornLimpo(prompt("Novo nome do fornecedor", x.nome) || ""));
             if (!fornValido(novo) || novo === x.nome) return;
-            const outro = fornPorNome(novo);
+            const outro = fornPorNomeTodos(novo);
+            if (outro && !fornAtivo(outro)) fornReativar(outro.nome); // juntar com um desativado: ele volta
             if (outro && outro.id !== id) {
               // mesmo fornecedor com dois nomes: junta (as compras passam para o outro nome)
               if (!confirm(`Já existe "${outro.nome}".\n\nJuntar "${x.nome}" com "${outro.nome}"? As compras de "${x.nome}" passam para "${outro.nome}".`)) return;
@@ -6950,22 +7081,37 @@
       function renderForn() {
         const busca = fornK($("fornBusca").value || ""),
           podeMexer = pode("editar", "compras"),
-          lista = Object.entries(fornCad())
+          todos = Object.entries(fornCad())
             .filter(([, x]) => !busca || fornK(x.nome).includes(busca))
-            .sort((a, b) => a[1].nome.localeCompare(b[1].nome, "pt-BR"));
-        $("fornN").textContent = Object.keys(fornCad()).length;
-        $("fornLista").innerHTML = lista.length
-          ? lista
-              .map(
-                ([id, x]) =>
-                  `<div class="sv" data-id="${esc(id)}"><b>${esc(x.nome)}</b>` +
-                  (podeMexer
-                    ? `<div class="hsa"><button data-a="ren">Renomear</button><button data-a="exc" class="xx" aria-label="Tirar ${esc(x.nome)}" title="Tirar do cadastro">🗑</button></div>`
-                    : "") +
-                  `</div>`,
-              )
-              .join("")
-          : `<p class="mut">${busca ? "Nenhum fornecedor encontrado." : "Nenhum fornecedor cadastrado ainda. Eles entram aqui ao fechar uma compra."}</p>`;
+            .sort((a, b) => a[1].nome.localeCompare(b[1].nome, "pt-BR")),
+          lista = todos.filter(([, x]) => fornAtivo(x)),
+          desat = todos.filter(([, x]) => !fornAtivo(x));
+        $("fornN").textContent = Object.values(fornCad()).filter(fornAtivo).length;
+        $("fornLista").innerHTML =
+          (lista.length
+            ? lista
+                .map(
+                  ([id, x]) =>
+                    `<div class="sv" data-id="${esc(id)}"><b>${esc(x.nome)}</b>` +
+                    (podeMexer
+                      ? `<div class="hsa"><button data-a="ren">Renomear</button><button data-a="exc" class="xx" aria-label="Desativar ${esc(x.nome)}" title="Desativar">×</button></div>`
+                      : "") +
+                    `</div>`,
+                )
+                .join("")
+            : `<p class="mut">${busca ? "Nenhum fornecedor encontrado." : "Nenhum fornecedor cadastrado ainda. Eles entram aqui ao fechar uma compra."}</p>`) +
+          (desat.length
+            ? `<details class="cadDes"${busca ? " open" : ""}><summary>Desativados (${desat.length})</summary>` +
+              desat
+                .map(
+                  ([id, x]) =>
+                    `<div class="sv" data-id="${esc(id)}"><span class="mut">${esc(x.nome)}</span>` +
+                    (podeMexer ? `<div class="hsa"><button data-a="reat">Reativar</button></div>` : "") +
+                    `</div>`,
+                )
+                .join("") +
+              `</details>`
+            : "");
         $("fornNovoBox").style.display = podeMexer ? "" : "none";
       }
       function abrirForn() {
@@ -7094,12 +7240,20 @@
           document.body.appendChild(d);
         }
         const par = fornParecidos(nome),
-          novo = cap(nome);
+          novo = cap(nome),
+          kN = fornK(nome),
+          desat = fornNomesDesat()
+            .map((n) => ({ n, d: fornK(n) === kN ? 0 : distNome(kN, fornK(n)) }))
+            .filter((x) => x.d <= Math.max(1, Math.floor(Math.max(kN.length, fornK(x.n).length) * 0.3)))
+            .sort((a, b) => a.d - b.d)
+            .slice(0, 2)
+            .map((x) => x.n);
         d.innerHTML =
-          `<h2 style="margin:0 0 6px;font-size:17px">${par.length ? "Você quis dizer?" : "Fornecedor novo"}</h2>` +
+          `<h2 style="margin:0 0 6px;font-size:17px">${par.length || desat.length ? "Você quis dizer?" : "Fornecedor novo"}</h2>` +
           `<p class="mut" style="margin:0 0 10px">"${esc(novo)}" não está no cadastro de fornecedores.</p>` +
           `<div class="fqB">` +
           par.map((n) => `<button type="button" class="pri" data-q="${esc(n)}">${esc(n)}</button>`).join("") +
+          desat.map((n) => `<button type="button" data-q="${esc(n)}" data-reat="1">Reativar ${esc(n)} (desativado)</button>`).join("") +
           `<button type="button" data-q="+novo"${par.length ? "" : ' class="pri"'}>${par.length ? "É novo: cadastrar" : "Cadastrar"} "${esc(novo)}"</button>` +
           `<button type="button" data-q="">Cancelar</button></div>`;
         const p = new Promise((ok) => {
@@ -7114,6 +7268,7 @@
             const b = e.target.closest("button[data-q]");
             if (!b) return;
             const q = b.dataset.q;
+            if (b.dataset.reat) fornReativar(q);
             fim(q === "+novo" ? fornCadastrar(nome) : q);
           };
           d.oncancel = (e) => {
@@ -8755,18 +8910,6 @@
         d.innerHTML = h;
         if (!d.open) d.showModal();
       }
-      // leva até o cartão do cliente no passo 5
-      function irParaCliente(nome) {
-        aba("cli");
-        setTimeout(() => {
-          const card = [...document.querySelectorAll("#cli .cli[data-c]")].find((x) => (x.querySelector("h3") || {}).textContent === nome);
-          if (card) {
-            card.scrollIntoView({ block: "center", behavior: "smooth" });
-            card.classList.add("camAch");
-            setTimeout(() => card.classList.remove("camAch"), 1600);
-          }
-        }, 80);
-      }
       $("buy").addEventListener("click", (e) => {
         const pn = e.target.closest(".br .pn");
         if (!pn) return;
@@ -9637,6 +9780,63 @@
         salvarEst();
       }
 
+      // =====================================================================
+      // Estoque: tocar no nome do produto abre o histórico dele NA LISTA ABERTA
+      // (compra, entrega, perda, contagem, acerto), com o saldo depois de cada movimento.
+      // O saldo é refeito de trás para frente a partir da quantidade de agora.
+      // =====================================================================
+      function histProduto(k) {
+        const e = get(ES, k);
+        if (!e) return;
+        const lid = lget(K.lid) || "",
+          ms = MV.filter((m) => m.k === k && m.l !== undefined && m.l === lid); // movimentos antigos (sem lista) ficam de fora
+        let saldo = e.q;
+        const linhas = ms.map((m) => {
+          const depois = saldo;
+          saldo = r2(saldo - m.d);
+          return { m, depois };
+        });
+        const un = AB[e.u] || e.u,
+          soma = (f) => r2(ms.filter(f).reduce((s, m) => s + m.d, 0));
+        const entrou = soma((m) => m.d > 0 && m.tipo !== "cont"),
+          saiu = -soma((m) => m.d < 0 && m.tipo === "entrega"),
+          perdeu = -soma((m) => m.tipo === "perda"),
+          ajuste = soma((m) => m.tipo === "cont");
+        let d = $("histDlg");
+        if (!d) {
+          d = document.createElement("dialog");
+          d.id = "histDlg";
+          document.body.appendChild(d);
+          d.addEventListener("click", (ev) => {
+            if (ev.target.closest("[data-hf]") || ev.target === d) d.close();
+          });
+        }
+        const hora = (t) => new Date(t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+        d.innerHTML =
+          `<div class="hpTop"><div><b class="hpN">${esc(cap(e.n))}</b><div class="mut">Agora: <b class="${e.q < 0 ? "neg" : ""}">${fmt(e.q)} ${esc(un)}</b></div></div>` +
+          `<button type="button" class="xx" data-hf aria-label="Fechar">×</button></div>` +
+          `<p class="mut hpSub">Movimentos da lista aberta (${esc(nomeLista || "lista atual")})</p>` +
+          (linhas.length
+            ? `<div class="hpL">` +
+              linhas
+                .map(
+                  ({ m, depois }) =>
+                    `<div class="hpR"><div class="hpT"><span class="mut">${hora(m.t)}</span> <b>${esc(TIPO[m.tipo] || m.tipo)}</b>${m.nota ? `<div class="mut hpNota">${esc(m.nota)}</div>` : ""}</div>` +
+                    `<div class="hpQ"><span class="${m.d < 0 ? "neg" : "pos"}">${m.d > 0 ? "+" : "−"}${fmt(Math.abs(m.d))}</span><span class="mut"> → ${fmt(depois)}</span></div></div>`,
+                )
+                .join("") +
+              `</div>` +
+              `<p class="hpRes">Nesta lista: entrou ${fmt(entrou)}, saiu ${fmt(saiu)}${perdeu ? `, perdeu ${fmt(perdeu)}` : ""}${ajuste ? `, contagem ${ajuste > 0 ? "+" : "−"}${fmt(Math.abs(ajuste))}` : ""} (${esc(un)})</p>`
+            : `<p class="mut">Nenhum movimento deste produto na lista aberta.</p>`);
+        d.showModal();
+      }
+      $("est").addEventListener("click", (ev) => {
+        const pn = ev.target.closest(".pn");
+        if (!pn) return;
+        const er = pn.closest(".er");
+        if (er) histProduto(er.dataset.k);
+      });
+
       function toast(m) {
         const t = $("toast");
         t.textContent = m;
@@ -10044,9 +10244,6 @@
       };
       $("nome").onclick = () => nomeAbrir();
 
-      // O Histórico de listas foi retirado: descartar apaga a lista de verdade.
-      // (Se precisar recuperar, só pelo backup diário da planilha; as listas antigas continuam na aba historico.)
-      function arquivar() {}
       $("limpar").onclick = () => {
         if (!lin().join("").trim()) {
           nomeLista = novoNome();
@@ -10063,7 +10260,6 @@
         )
           return;
         adicionar($("novo").value);
-        arquivar();
         $("txt").value = "";
         limparDia();
         $("novo").value = "";
@@ -10071,90 +10267,6 @@
         render();
         toast("Lista descartada. Pode colar os próximos pedidos.");
       };
-      let histTudo = false; // false = mostra só as 5 mais recentes
-      function listaHist() {
-        const busca = sem($("hsB").value || "");
-        let a = hist();
-        if (busca) a = a.filter((x) => sem(x.nome + "\n" + x.texto).includes(busca));
-        if (!a.length) {
-          $("lista-salvos").innerHTML = busca
-            ? '<p class="mut">Nenhuma lista encontrada.</p>'
-            : '<p class="mut">Nenhuma lista anterior ainda. Ao tocar em Nova lista, a atual fica guardada aqui.</p>';
-          return;
-        }
-        const ver = busca || histTudo ? a : a.slice(0, 5);
-        const hoje = new Date();
-        hoje.setHours(0, 0, 0, 0);
-        const dia = (t) => {
-          const d = new Date(t);
-          d.setHours(0, 0, 0, 0);
-          const n = Math.round((hoje - d) / 864e5);
-          if (n === 0) return "Hoje";
-          if (n === 1) return "Ontem";
-          return new Date(t).toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit" });
-        };
-        let html = "",
-          grupo = "";
-        for (const x of ver) {
-          const g = dia(x.id);
-          if (g !== grupo) {
-            html += `<div class="bg">${g}</div>`;
-            grupo = g;
-          }
-          let nCli = 0;
-          try {
-            nCli = parse(x.texto).cl.size;
-          } catch (e) {}
-          const linhas = (x.texto.match(/^\s*\S/gm) || []).length;
-          const hora = new Date(x.id).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-          html += `<div class="sv"><div><b>${esc(x.nome)}</b><div class="mut">guardada ${hora} · ${nCli} clientes · ${linhas} linhas</div></div><div class="hsa"><button data-a="abrir" data-id="${x.id}">Abrir</button><button data-a="del" data-id="${x.id}" class="xx" aria-label="Apagar ${esc(x.nome)}" title="Apagar">🗑</button></div></div>`;
-        }
-        if (!busca && !histTudo && a.length > 5)
-          html += `<button class="mais" data-a="mais">Ver mais ${a.length - 5} ${a.length - 5 === 1 ? "lista" : "listas"}</button>`;
-        $("lista-salvos").innerHTML = html;
-      }
-      $("fechar").onclick = () => $("dlg").close();
-      ($("lista-salvos") || document.createElement("div")).addEventListener("click", (e) => {
-        const b = e.target.closest("button[data-a]");
-        if (!b) return;
-        if (b.dataset.a === "mais") {
-          histTudo = true;
-          listaHist();
-          return;
-        }
-        const id = +b.dataset.id,
-          sv = hist().find((x) => x.id === id);
-        if (!sv) return;
-        if (b.dataset.a === "abrir") {
-          const tem = lin().join("").trim();
-          if (
-            tem &&
-            !confirm(
-              "A lista atual vai para o Histórico e esta será aberta. Continuar?",
-            )
-          )
-            return;
-          lset(K.h, JSON.stringify(hist().filter((x) => x.id !== id)));
-          if (tem) {
-            adicionar($("novo").value);
-            $("novo").value = "";
-            arquivar();
-          }
-          $("txt").value = sv.texto;
-          lset(K.lid, sv.lid || "");
-          if (pode("editar", "precos")) lset(K.pdia, sv.pdia || "{}");
-          lset(K.ent, sv.ent || "{}");
-          nomeLista = sv.nome;
-          render();
-          $("dlg").close();
-          toast("Lista aberta");
-        } else if (
-          confirm('Apagar "' + sv.nome + '" de vez? Não tem como desfazer.')
-        ) {
-          lset(K.h, JSON.stringify(hist().filter((x) => x.id !== id)));
-          listaHist();
-        }
-      });
       // Gerar PDF: o que comprar, coberto pelo estoque, pendências, estoque atual e pedidos por cliente
       $("pdf").onclick = () => {
         const L = ultima,
@@ -10582,6 +10694,7 @@
         entrega: "Entrega",
         corr: "Correção de conferência",
         conv: "Conversão de unidade",
+        apag: "Compra apagada",
       };
       const tabR = (n, u) => {
         const r = rend(n);
@@ -10677,6 +10790,7 @@
           u: e.u,
           d,
           nota: nota || "",
+          l: lget(K.lid) || "", // de qual lista (o histórico do produto mostra só a lista aberta)
         });
         if (MV.length > 300) MV.length = 300;
       }
@@ -11225,7 +11339,6 @@
         if (tem) {
           adicionar($("novo").value);
           $("novo").value = "";
-          arquivar();
         }
         for (const r of c.rows) {
           const x = get(ES, r.k);
@@ -11346,7 +11459,6 @@
         )
           return;
         adicionar($("novo").value);
-        arquivar();
         $("txt").value = "";
         limparDia();
         $("novo").value = "";
@@ -12521,33 +12633,69 @@ Ele continua em "Falta comprar".`)) return;
           toast("Você não tem permissão para apagar uma compra já conferida");
         } else if (c.st === "ok" && !compraDaLista(c)) {
           toast("Compra de lista anterior não pode ser apagada");
-        } else if (
-          confirm(
-            'Apagar a compra de "' +
-              c.f +
-              '"?' +
-              (c.st === "ok"
-                ? "\n\nA compra sai do Financeiro: o custo dela deixa de contar. O estoque já lançado não muda."
-                : " Os itens voltam para a lista de compra."),
+        } else {
+          // o que sai do estoque (só compra já conferida): o mesmo que a conferência pôs, na mesma unidade
+          const saem =
+            c.st === "ok"
+              ? c.its
+                  .filter((x) => x.rec > 0)
+                  .map((x) => {
+                    const r = rend(x.p);
+                    let u = x.u,
+                      q = x.rec;
+                    if (r && fatorU(x.p, u)) {
+                      q *= fatorU(x.p, u);
+                      u = baseTab(x.p);
+                    }
+                    return { k: sem(x.p) + "|" + u, p: x.p, u, q: r2(q) };
+                  })
+              : [];
+          if (
+            !confirm(
+              'Apagar a compra de "' +
+                c.f +
+                '"?\n\n' +
+                (c.st === "ok"
+                  ? "Ela sai do Financeiro e os itens dela saem do estoque:\n" +
+                    saem.map((x) => cap(x.p) + " −" + fmt(x.q) + " " + (AB[x.u] || x.u)).join("\n") +
+                    "\n\nOs itens voltam para Compra feita, prontos para lançar de novo."
+                  : "Os itens voltam para Compra feita, prontos para corrigir e fechar de novo."),
+            )
           )
-        ) {
+            return;
+          const precos = (typeof pcLer === "function" && pcLer()[c.id]) || {};
           COMP = COMP.filter((x) => x.id !== c.id);
-          let volt = 0;
-          if (c.st === "ag") {
-            // compra que ainda não foi conferida: devolve os itens para "Itens da compra" (desmarcados)
-            for (const x of c.its) {
-              const ja = CPD.find(
-                (y) => sem(y.p) === sem(x.p) && y.u === x.u,
-              );
-              if (ja) ja.q = r2(ja.q + x.q);
-              else CPD.push({ p: x.p, u: x.u, q: x.q, rec: null, sel: false });
-              volt++;
+          if (saem.length) {
+            const g = Date.now();
+            for (const s of saem) {
+              const e = get(ES, s.k) || { n: s.p, u: s.u, q: 0 },
+                antes = e.q;
+              e.q = r2(antes - s.q);
+              ES[s.k] = e;
+              mov(g, "apag", e, r2(e.q - antes), "compra de " + c.f + " apagada");
             }
-            renderCpd();
+            salvarEst();
           }
+          // volta pronta para refazer: itens marcados, fornecedor, comprador e preços que tinham sido digitados
+          let volt = 0;
+          for (const x of c.its) {
+            const v = precos[pcK(x.p, x.u)],
+              pv = v != null ? String(v).replace(".", ",") : "",
+              ja = CPD.find((y) => sem(y.p) === sem(x.p) && y.u === x.u);
+            if (ja) {
+              ja.q = r2(ja.q + x.q);
+              ja.sel = true;
+              if (!ja.pv && pv) ja.pv = pv;
+            } else CPD.push({ p: x.p, u: x.u, q: x.q, rec: null, sel: true, manual: true, pv });
+            volt++;
+          }
+          if (c.f && c.f !== "A informar") $("cpF").value = c.f;
+          if (c.c && !$("cpC").value.trim()) $("cpC").value = String(c.c).split(", ")[0];
+          if (c.dl && $("cpDl")) $("cpDl").value = c.dl;
+          renderCpd();
           salvarComp();
           render();
-          if (volt) toast(volt + " item(ns) voltaram para a lista de compra");
+          if (volt) toast(volt + " item(ns) voltaram para Compra feita, prontos para fechar de novo");
         }
       };
       const cfCompra = (e) => {
