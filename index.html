@@ -1886,6 +1886,23 @@
         font-size: 13px;
         color: var(--mut);
       }
+      /* linha de produto: o valor da direita (lucro, vendeu) nunca cai para baixo;
+         o texto da esquerda quebra em duas linhas se faltar espaço no celular */
+      .fnP .fnPn,
+      .fnP .fnPv {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: baseline;
+        column-gap: 10px;
+      }
+      .fnNw {
+        white-space: nowrap; /* "vende R$ 81,19" não se parte no meio */
+      }
+      .fnP .fnPn > :last-child:not(:first-child),
+      .fnP .fnPv > :last-child:not(:first-child) {
+        white-space: nowrap;
+        text-align: right;
+      }
       .fnL {
         position: relative;
         display: flex;
@@ -2860,17 +2877,30 @@
       .cadDes { margin-top: 10px; }
       .cadDes summary { cursor: pointer; color: var(--mut); font-size: 14px; padding: 6px 0; }
       #est .pn { cursor: pointer; } /* tocar no nome abre o histórico (no PC, a seta vira a mãozinha) */
-      #histDlg { width: min(520px, 96vw); max-height: 88vh; padding: 14px; }
-      .hpTop { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+      #histDlg { width: min(560px, 96vw); max-height: 90vh; max-height: 90dvh; padding: 0; overflow: hidden; }
+      #histDlg[open] { display: flex; flex-direction: column; }
+      .hpTop { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; padding: 14px 14px 10px; border-bottom: 1px solid var(--line); }
       .hpN { font-size: 17px; }
-      .hpSub { margin: 8px 0 6px; font-size: 13px; }
-      .hpR { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+      .hpH { display: block; font-size: 12.5px; color: var(--mut); overflow-wrap: anywhere; }
+      .hpL { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 0 14px; }
+      .hpR { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14.5px; }
+      .hpR:last-child { border-bottom: 0; }
       .hpT { min-width: 0; }
-      .hpNota { font-size: 12.5px; overflow-wrap: anywhere; }
-      .hpQ { white-space: nowrap; font-variant-numeric: tabular-nums; }
-      .hpQ .pos { color: var(--ac); font-weight: 600; }
-      .hpQ .neg, #histDlg b.neg { color: var(--erri); font-weight: 600; }
-      .hpRes { margin: 10px 0 0; font-size: 14px; }
+      .hpT b { overflow-wrap: anywhere; }
+      .hpQ { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; align-self: center; }
+      .hpQ small, .hpK b small { font-weight: 400; color: var(--mut); }
+      .hpQ.pos { color: var(--ac); }
+      .hpQ.neg, #histDlg .neg { color: var(--erri); font-weight: 600; }
+      .hpC { grid-column: 1 / -1; font-size: 13px; color: var(--mut); font-variant-numeric: tabular-nums; }
+      .hpDep { opacity: 0.75; }
+      .hpRes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px 14px 14px; border-top: 1px solid var(--line); }
+      .hpK { background: var(--bg); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+      .hpK > span, .hpK > small { display: block; font-size: 12px; color: var(--mut); }
+      .hpK b { font-size: 17px; font-variant-numeric: tabular-nums; }
+      @media (min-width: 560px) {
+        .hpRes { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+      }
+      #histDlg > p.mut { padding: 12px 14px 16px; margin: 0; }
 </style>
   </head>
   <body>
@@ -7765,7 +7795,7 @@
       // linha de produto (toque abre o detalhe)
       const linhaP = (p) =>
         `<button type="button" class="fnP" data-fp="${esc(p.k)}"><div class="fnPn"><b>${esc(cap(p.n))}</b><span class="mut">vendeu ${fmt(p.vq)} ${un(p.u)} ›</span></div>` +
-        `<div class="fnPv"><span>vende ${brl(p.pv)} · paga ${brl(p.pc)} / ${un(p.u)}</span><b class="${p.mu < 0 ? "neg" : "pos"}">${sinal(p.mu)} / ${un(p.u)} (${pctTxt(p.pct)})</b></div></button>`;
+        `<div class="fnPv"><span><span class="fnNw">vende ${brl(p.pv)}</span> · <span class="fnNw">paga ${brl(p.pc)} / ${un(p.u)}</span></span><b class="${p.mu < 0 ? "neg" : "pos"}">${sinal(p.mu)} / ${un(p.u)} (${pctTxt(p.pct)})</b></div></button>`;
       function renderFin() {
         const box = $("finBox");
         if (!box) return;
@@ -9807,11 +9837,14 @@
           return { m, apos };
         });
         const un = AB[e.u] || e.u,
-          soma = (f) => r2(ms.filter((m) => !depois(m) && f(m)).reduce((s, m) => s + m.d, 0));
+          inicio = saldo, // estoque quando a lista começou (antes do primeiro movimento mostrado)
+          naLista = ms.filter((m) => !depois(m)),
+          soma = (f) => r2(naLista.filter(f).reduce((s, m) => s + m.d, 0));
         const entrou = soma((m) => m.d > 0 && m.tipo !== "cont"),
-          saiu = Math.abs(soma((m) => m.d < 0 && m.tipo === "entrega")),
+          saiu = Math.abs(soma((m) => m.d < 0 && m.tipo !== "cont")),
           perdeu = Math.abs(soma((m) => m.tipo === "perda")),
-          ajuste = soma((m) => m.tipo === "cont");
+          ajuste = soma((m) => m.tipo === "cont"),
+          final = aberta ? e.q : r2(inicio + entrou - saiu + ajuste); // conta fecha: começou + entrou − saiu ± contagem
         let d = $("histDlg");
         if (!d) {
           d = document.createElement("dialog");
@@ -9821,23 +9854,67 @@
             if (ev.target.closest("[data-hf]") || ev.target === d) d.close();
           });
         }
-        const hora = (t) => new Date(t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+        const hora = (t) => {
+            const x = new Date(t);
+            return x.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " às " + x.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+          },
+          // número com sinal de menos de verdade e vermelho quando negativo
+          qt = (n) => (n < 0 ? `<span class="neg">−${fmt(Math.abs(n))}</span>` : fmt(n)),
+          vb = (n, um, varios) => (Math.abs(n) === 1 ? um : varios),
+          // título da linha: "Entrega para claudio", "Compra de Abreu"
+          titulo = (m) => {
+            const nota = String(m.nota || "");
+            if (m.tipo === "entrega") {
+              const cli = nota.split(" · saiu sem estoque")[0].trim();
+              return { t: cli ? "Entrega para " + cli : "Entrega", extra: "" };
+            }
+            if (m.tipo === "in" && /^de /.test(nota)) return { t: "Compra " + nota, extra: "" };
+            return { t: TIPO[m.tipo] || m.tipo, extra: nota };
+          },
+          // explicação: "Tinha 15, saíram 12, ficou 3"
+          conta = (m, antes, apos) => {
+            const n = Math.abs(m.d);
+            let x;
+            if (m.tipo === "cont") x = `Contou e corrigiu: tinha ${qt(antes)}, ficou ${qt(apos)}`;
+            else if (m.tipo === "perda") x = `Tinha ${qt(antes)}, ${vb(n, "perdeu", "perdeu")} ${fmt(n)}, ficou ${qt(apos)}`;
+            else if (m.d < 0) x = `Tinha ${qt(antes)}, ${vb(n, "saiu", "saíram")} ${fmt(n)}, ficou ${qt(apos)}`;
+            else x = `Tinha ${qt(antes)}, ${vb(n, "entrou", "entraram")} ${fmt(n)}, ficou ${qt(apos)}`;
+            if (m.d < 0 && apos < 0 && m.tipo !== "cont") {
+              const f = Math.min(Math.abs(apos), n);
+              x += `. ${vb(f, "Faltou", "Faltaram")} ${fmt(f)} ${esc(un)} no estoque`;
+            }
+            return x;
+          };
+        const ordem = regs.slice().reverse(); // do começo da lista até agora
+        const linhaR = ({ m, apos }) => {
+          const antes = r2(apos - m.d),
+            tt = titulo(m);
+          return (
+            `<div class="hpR${depois(m) ? " hpDep" : ""}"><div class="hpT"><span class="hpH">${hora(m.t)}${depois(m) ? " · depois do fechamento" : ""}</span>` +
+            `<b>${esc(tt.t)}</b>${tt.extra ? `<span class="hpH">${esc(tt.extra)}</span>` : ""}</div>` +
+            `<div class="hpQ ${m.d < 0 ? "neg" : "pos"}">${m.d > 0 ? "+" : "−"}${fmt(Math.abs(m.d))}</div>` +
+            `<div class="hpC">${conta(m, antes, apos)}</div></div>`
+          );
+        };
+        const cel = (rot, n, obs) => `<div class="hpK"><span>${rot}</span><b>${qt(n)} <small>${esc(un)}</small></b>${obs ? `<small>${obs}</small>` : ""}</div>`;
         d.innerHTML =
-          `<div class="hpTop"><div><b class="hpN">${esc(cap(e.n))}</b><div class="mut">Agora: <b class="${e.q < 0 ? "neg" : ""}">${fmt(e.q)} ${esc(un)}</b></div></div>` +
+          `<div class="hpTop"><div><b class="hpN">${esc(cap(e.n))}</b>` +
+          `<div class="hpH">${aberta ? `Lista aberta (${esc(nomeLista || "lista atual")})` : ult ? `Última lista (${esc(ult.nome || "lista fechada")})` : "Movimentos"}</div></div>` +
           `<button type="button" class="xx" data-hf aria-label="Fechar">×</button></div>` +
-          `<p class="mut hpSub">${aberta ? `Movimentos da lista aberta (${esc(nomeLista || "lista atual")})` : ult ? `Movimentos da última lista (${esc(ult.nome || "lista fechada")})` : "Movimentos"}</p>` +
           (regs.length
             ? `<div class="hpL">` +
-              regs
-                .map(
-                  ({ m, apos }) =>
-                    `<div class="hpR"><div class="hpT"><span class="mut">${hora(m.t)}</span> <b>${esc(TIPO[m.tipo] || m.tipo)}</b>${depois(m) ? ' <span class="selo">depois do fechamento</span>' : ""}${m.nota ? `<div class="mut hpNota">${esc(m.nota)}</div>` : ""}</div>` +
-                    `<div class="hpQ"><span class="${m.d < 0 ? "neg" : "pos"}">${m.d > 0 ? "+" : "−"}${fmt(Math.abs(m.d))}</span><span class="mut"> → ${fmt(apos)}</span></div></div>`,
-                )
-                .join("") +
+              `<div class="hpR hpIni"><div class="hpT"><span class="hpH">Início da lista</span><b>Estoque que já tinha</b></div><div class="hpQ">${qt(inicio)} <small>${esc(un)}</small></div></div>` +
+              ordem.map(linhaR).join("") +
+              `<div class="hpR hpFim"><div class="hpT"><span class="hpH">Agora</span><b>Estoque atual</b></div><div class="hpQ">${qt(e.q)} <small>${esc(un)}</small></div></div>` +
               `</div>` +
-              `<p class="hpRes">${aberta ? "Nesta lista" : "Na última lista"}: entrou ${fmt(entrou)}, saiu ${fmt(saiu)}${perdeu ? `, perdeu ${fmt(perdeu)}` : ""}${ajuste ? `, contagem ${ajuste > 0 ? "+" : "−"}${fmt(Math.abs(ajuste))}` : ""} (${esc(un)})</p>`
-            : `<p class="mut">Nenhum movimento deste produto ${aberta ? "na lista aberta" : "na última lista"}.</p>`);
+              `<div class="hpRes">` +
+              cel("Começou com", inicio) +
+              cel("Entrou", entrou) +
+              cel("Saiu", saiu, perdeu ? `${fmt(perdeu)} de perda` : "") +
+              (ajuste ? cel("Contagem", ajuste) : "") +
+              cel(aberta ? "Está agora" : "Terminou com", final) +
+              `</div>`
+            : `<p class="mut">Nenhum movimento deste produto ${aberta ? "na lista aberta" : "na última lista"}. Estoque agora: ${qt(e.q)} ${esc(un)}.</p>`);
         d.showModal();
       }
       $("est").addEventListener("click", (ev) => {
