@@ -2299,6 +2299,13 @@
         flex: none;
         padding: 6px 12px;
       }
+
+      /* gráfico: barra tocada e a linha com os valores */
+      .fnB { cursor: pointer; border-radius: 4px; }
+      .fnB.sel { background: var(--bg); outline: 1px solid var(--line); }
+      .fnGsel { margin: 6px 0 0; font-size: 13.5px; min-height: 1.4em; }
+      .fnPdfL { display: flex; justify-content: flex-end; margin: 8px 0 4px; }
+      .fnPdfL button { min-height: 40px; }
       /* dia da lista, Fechar lista e entregas pendentes */
       #dlB {
         font-size: 12.5px;
@@ -2905,6 +2912,12 @@
       .hpK b { font-size: 17px; font-variant-numeric: tabular-nums; }
       @media (min-width: 560px) {
         .hpRes { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+      }
+      /* Consolidados no computador: duas colunas; a lista aberta (expandida) ocupa a largura toda */
+      @media (min-width: 1000px) {
+        #conL { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; align-items: start; }
+        #conL > details.cd[open], #conL > :not(details) { grid-column: 1 / -1; }
+        #conL > details.cd:nth-last-child(2):not([open]) { border-bottom: 0; }
       }
       /* janela "pedido mudou depois da entrega" (e descartar / apagar lista com entregas) */
       #mudDlg { width: min(480px, 94vw); max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 32px); overflow-y: auto; top: env(safe-area-inset-top, 0px); bottom: env(safe-area-inset-bottom, 0px); margin: auto; }
@@ -4830,13 +4843,6 @@
           return d;
         }
       };
-      const hist = () => {
-        try {
-          return JSON.parse(lget(K.h) || "[]");
-        } catch (e) {
-          return [];
-        }
-      };
       const novoNome = () => {
         const d = new Date();
         return (
@@ -5114,17 +5120,13 @@
             q = e ? e.q : 0;
           if (q < x.q)
             faltas.push(
-              `• ${x.n}: precisa ${fmt(x.q)} ${AB[x.u]}, estoque ${fmt(q)} ${AB[x.u]}` +
-                (pend.get(ke) ? " (tem compra ainda não conferida)" : ""),
+              `${cap(x.n)}: precisa ${fmt(x.q)} ${AB[x.u]}, tem ${fmt(q)} ${AB[x.u]}` +
+                (pend.get(ke) ? " (tem compra esperando conferência)" : ""),
             );
         }
         if (
           faltas.length &&
-          !confirm(
-            `Falta estoque para entregar ${c.nome}:\n\n` +
-              faltas.join("\n") +
-              "\n\nOK = entregar mesmo assim (esses itens ficam com estoque 0 e fica anotado)\nCancelar = voltar (por exemplo, para conferir a compra)",
-          )
+          !confirm(textoFaltaEstoque(c.nome, faltas))
         )
           return false;
         const g = Date.now(),
@@ -7832,10 +7834,10 @@
           serie
             .map(
               (x) =>
-                `<div class="fnB${x.ab ? " ab" : ""}" title="${rot(x.t)} · vendido ${brl(x.v)} · comprado ${brl(x.c)}${x.ab ? " · inclui a lista aberta (parcial)" : ""}"><div class="fnBb"><i class="v" style="height:${(x.v / max) * 100}%"></i><i class="c" style="height:${(x.c / max) * 100}%"></i></div><span>${rot(x.t)}${x.ab ? "*" : ""}</span></div>`,
+                `<div class="fnB${x.ab ? " ab" : ""}" data-fg="${esc(`${grao === "mes" ? cap(MESES[new Date(x.t).getMonth()]) + " de " + new Date(x.t).getFullYear() : dd(x.t)}: vendido ${brl(x.v)}, comprado ${brl(x.c)}, resultado ${sinal(rr(x.v - x.c))}${x.ab ? " (inclui a lista aberta, parcial)" : ""}`)}" role="button" tabindex="0" title="${rot(x.t)} · vendido ${brl(x.v)} · comprado ${brl(x.c)}${x.ab ? " · inclui a lista aberta (parcial)" : ""}"><div class="fnBb"><i class="v" style="height:${(x.v / max) * 100}%"></i><i class="c" style="height:${(x.c / max) * 100}%"></i></div><span>${rot(x.t)}${x.ab ? "*" : ""}</span></div>`,
             )
             .join("") +
-          `</div><p class="mut fnObs">${serie.some((x) => x.ab) ? "* inclui a lista aberta, ao vivo (parcial). " : ""}Lucro bruto = vendido − comprado no período. O que sobra no estoque entra como gasto no dia da compra.</p>`
+          `</div><p class="fnGsel" id="fnGsel">Toque numa barra para ver os valores.</p><p class="mut fnObs">${serie.some((x) => x.ab) ? "* inclui a lista aberta, ao vivo (parcial). " : ""}Lucro bruto = vendido − comprado no período. O que sobra no estoque entra como gasto no dia da compra.</p>`
         );
       }
       // linha de produto (toque abre o detalhe)
@@ -7877,6 +7879,7 @@
               ? `<input type="date" id="finData" value="${new Date(per.ini).toLocaleDateString("sv-SE")}" max="${isoDia(limite)}" aria-label="Escolher o dia">`
               : `<b>${esc(per.rot)}</b>`) +
             `<button type="button" data-fn="1" aria-label="Próximo período"${atual ? " disabled" : ""}>›</button></div>`;
+        h += `<div class="fnPdfL"><button type="button" id="finPdf">Gerar PDF deste período</button></div>`;
         h +=
           `<div class="fnK"><div><span>Vendido</span><b>${brl(d.V)}</b><small>${d.nl ? pl(d.nl, "lista fechada", "listas fechadas") : ""}${d.nl && d.aberta ? " + " : ""}${d.aberta ? "lista aberta (ainda não fechada)" : ""}</small></div>` +
           `<div><span>Comprado</span><b>${brl(d.C)}</b><small>${pl(d.nc, "compra")}</small></div>` +
@@ -7984,7 +7987,77 @@
         if (gr) gr.scrollLeft = gr.scrollWidth; // mostra os dias mais recentes
         finDetAtualizar(d, per);
       }
+      // PDF do período escolhido: resumo, por dia (ou mês), produtos, clientes e fornecedores
+      function finPdf() {
+        if (!podeFin()) return;
+        const per = finPeriodo(),
+          d = finDados(per.ini, per.fim),
+          M = 42,
+          corta = (t, n) => (t.length > n ? t.slice(0, n - 3) + "..." : t),
+          cols = [
+            { h: "", x: M },
+            { h: "Vendido", x: 372, r: 1 },
+            { h: "Comprado", x: 462, r: 1 },
+            { h: "Resultado", x: 553, r: 1 },
+          ],
+          rows = [];
+        rows.push({ h: "Resumo", s: per.rot });
+        rows.push({ c: ["Total do período", brl(d.V), brl(d.C), sinal(d.R)] });
+        rows.push({ c: ["Margem", "", "", pctTxt(d.M)] });
+        if (d.vsp || d.csp) rows.push({ c: ["Faltam preços (lucro aproximado)", "", "", ""] });
+        const serie = per.grao ? finSerie(d, per.grao) : [];
+        if (serie.length) {
+          rows.push({ h: per.grao === "mes" ? "Por mês" : "Por dia" });
+          for (const x of serie)
+            rows.push({
+              c: [
+                (per.grao === "mes" ? cap(MESES[new Date(x.t).getMonth()]) + " de " + new Date(x.t).getFullYear() : dd(x.t)) + (x.ab ? " (lista aberta, parcial)" : ""),
+                brl(x.v),
+                brl(x.c),
+                sinal(rr(x.v - x.c)),
+              ],
+            });
+        }
+        const comMargem = d.prods.filter((p) => p.lucro !== null).sort((a2, b2) => b2.lucro - a2.lucro);
+        if (comMargem.length) {
+          rows.push({ h: "Produtos", s: "preço médio de venda e de compra, e o lucro por unidade" });
+          for (const p of comMargem)
+            rows.push({ c: [corta(cap(p.n) + ` (vendeu ${fmt(p.vq)} ${un(p.u)})`, 44), brl(p.pv) + " / " + un(p.u), brl(p.pc) + " / " + un(p.u), sinal(p.mu) + " (" + pctTxt(p.pct) + ")"] });
+        }
+        if (d.clientes.length) {
+          rows.push({ h: "Clientes", s: "quanto cada um comprou no período" });
+          for (const c of d.clientes) rows.push({ c: [corta(c.n, 44), brl(c.v), "", ""] });
+        }
+        if (d.forns.length) {
+          rows.push({ h: "Fornecedores", s: "quanto foi comprado de cada um" });
+          for (const f of d.forns) rows.push({ c: [corta(f.n, 44), "", brl(f.v), ""] });
+        }
+        // a fonte do PDF não tem o sinal de menos tipográfico nem o travessão: troca pelo hífen
+        const asc = (x) => (x == null ? x : String(x).replace(/[−—]/g, "-"));
+        for (const r of rows) {
+          if (r.c) r.c = r.c.map(asc);
+          if (r.s) r.s = asc(r.s);
+        }
+        mkPdf(
+          "Financeiro",
+          `Naturalle · ${per.rot} · gerado em ${new Date().toLocaleDateString("pt-BR")}`,
+          cols,
+          rows,
+          "financeiro-" + sem(per.rot).trim().replace(/[^a-z0-9]+/g, "-"),
+          { rodape: "Uso interno. Lucro bruto = vendido - comprado no período." },
+        );
+      }
       $("finBox").addEventListener("click", (e) => {
+        // toque numa barra do gráfico: mostra os valores embaixo
+        const bg = e.target.closest(".fnB[data-fg]");
+        if (bg) {
+          $("finBox").querySelectorAll(".fnB.sel").forEach((x) => x.classList.remove("sel"));
+          bg.classList.add("sel");
+          const sel = $("fnGsel");
+          if (sel) sel.textContent = bg.dataset.fg;
+          return;
+        }
+        if (e.target.closest("#finPdf")) return finPdf();
         const m = e.target.closest("button[data-fm]");
         if (m) {
           finModo = m.dataset.fm;
@@ -8530,9 +8603,9 @@
         for (const [k, y] of need) {
           const e = get(ES, k),
             q = e ? e.q : 0;
-          if (q < y.q) faltas.push(`${y.n}: precisa ${fmt(y.q)} ${AB[y.u]}, estoque ${fmt(q)} ${AB[y.u]}`);
+          if (q < y.q) faltas.push(`${cap(y.n)}: precisa ${fmt(y.q)} ${AB[y.u]}, tem ${fmt(q)} ${AB[y.u]}`);
         }
-        if (faltas.length && !confirm(`Falta estoque para entregar ${p.cli}:\n\n${faltas.join("\n")}\n\nOK = entregar mesmo assim\nCancelar = voltar`)) return false;
+        if (faltas.length && !confirm(textoFaltaEstoque(p.cli, faltas))) return false;
         const g = Date.now();
         for (const [k, y] of need) {
           const e = get(ES, k) || { n: y.n, u: y.u, q: 0 },
@@ -9911,9 +9984,11 @@
           inicio = saldo, // estoque quando a lista começou (antes do primeiro movimento mostrado)
           naLista = ms.filter((m) => !depois(m)),
           soma = (f) => r2(naLista.filter(f).reduce((s, m) => s + m.d, 0));
-        const entrou = soma((m) => m.d > 0 && m.tipo !== "cont" && m.tipo !== "volta"),
+        // Correção de conferência desfaz uma conferência: abate da entrada (não é saída de mercadoria)
+        const corrigiu = soma((m) => m.tipo === "corr"),
+          entrou = r2(soma((m) => m.d > 0 && m.tipo !== "cont" && m.tipo !== "volta" && m.tipo !== "corr") + corrigiu),
           voltou = soma((m) => m.tipo === "volta"), // devolução de entrega: desconta da saída, não conta como entrada
-          saiu = r2(Math.abs(soma((m) => m.d < 0 && m.tipo !== "cont")) - voltou),
+          saiu = r2(Math.abs(soma((m) => m.d < 0 && m.tipo !== "cont" && m.tipo !== "corr")) - voltou),
           perdeu = Math.abs(soma((m) => m.tipo === "perda")),
           ajuste = soma((m) => m.tipo === "cont"),
           final = aberta ? e.q : r2(inicio + entrou - saiu + ajuste); // conta fecha: começou + entrou − saiu ± contagem
@@ -10291,6 +10366,22 @@
         toast(v === "volta" ? "Consolidado apagado e estoque devolvido" : "Consolidado apagado");
       }
 
+      // pergunta da entrega sem estoque (as duas telas de entrega usam o mesmo texto)
+      function textoFaltaEstoque(cli, faltas) {
+        return (
+          `Falta estoque para entregar ${cli}\n\n` +
+          faltas.join("\n") +
+          "\n\nSe entregar assim, o estoque desses itens fica negativo até a compra ser lançada ou conferida. Fica anotado no histórico do produto." +
+          "\n\nOK: entregar mesmo assim\nCancelar: voltar sem entregar"
+        );
+      }
+      // a tela "Histórico de listas" saiu: as listas guardadas nela não são mais lidas por nada.
+      // Quem pode mexer em pedidos apaga (uma vez só; os outros aparelhos recebem apagado)
+      function limparListasAntigas() {
+        try {
+          if (lget(K.h) !== null && lget(K.h) !== undefined && podeP("pedidos")) armazem.removeItem(K.h);
+        } catch (e) {}
+      }
       function toast(m) {
         const t = $("toast");
         t.textContent = m;
@@ -10643,6 +10734,7 @@
       $("txt").addEventListener("input", render);
       edIniciar();
       mudIniciar();
+      setTimeout(limparListasAntigas, 8000);
       $("novo").addEventListener("input", render);
       $("salvar").onclick = () => {
         if (!$("novo").value.trim()) {
@@ -11145,7 +11237,7 @@
       // ---------- Estoque ----------
       // O estoque fica na MESMA unidade da lista de compra (produtos com conversão na aba Medidas ficam na unidade de dentro).
       // Para lançar em caixas, escreva "3cx": o app converte pela tabela.
-      const r2 = (x) => Math.round(x * 100) / 100;
+      const r2 = rr; // mesmo arredondamento em 2 casas do Financeiro (eram duas funções iguais)
       const TIPO = {
         in: "Compra",
         perda: "Perda",
@@ -11253,7 +11345,19 @@
           nota: nota || "",
           l: lget(K.lid) || "", // de qual lista (o histórico do produto mostra só a lista aberta)
         });
-        if (MV.length > 300) MV.length = 300;
+        if (MV.length > 300) aparaMov();
+      }
+      // guarda inteiros os movimentos da lista aberta e da última fechada (o histórico do produto usa só essas);
+      // dos mais antigos, fica só o que couber até 300. Teto de segurança: 1500.
+      function aparaMov() {
+        const lid = lget(K.lid) || "",
+          ini = +lid || 0,
+          uLid = typeof CONS !== "undefined" && CONS[0] ? CONS[0].lid || "" : "",
+          daLista = (m) => (m.l !== undefined && m.l !== "" ? m.l === lid || (!!uLid && m.l === uLid) : ini > 0 && m.t >= ini),
+          fixos = MV.filter(daLista).length;
+        let sobra = Math.max(0, 300 - fixos);
+        MV = MV.filter((m) => daLista(m) || sobra-- > 0);
+        if (MV.length > 1500) MV.length = 1500;
       }
       function movEst(a, k, n, u, v, jaPerguntou, nota) {
         // a: in (compra), perda, cont (contagem)
@@ -11385,7 +11489,7 @@
           toast("O estoque já está zerado");
           return;
         }
-        const pl2 = (n, a, b) => n + " " + (n === 1 ? a : b);
+        const pl2 = pl; // igual ao pl geral (singular / plural)
         let msg = "Zerar o estoque de " + pl2(com.length, "produto", "produtos") + "?\n";
         if (pos.length) msg += "\n" + pl2(pos.length, "com sobra volta", "com sobra voltam") + " para 0.";
         if (neg.length) {
