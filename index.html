@@ -194,6 +194,20 @@
       .stats .w b {
         color: var(--warni);
       }
+      /* celular: resumos em duas colunas alinhadas; se sobrar um, ele ocupa a linha toda */
+      @media (max-width: 640px) {
+        .stats {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .stats span {
+          border-radius: 10px;
+          padding: 6px 12px;
+        }
+        .stats span:last-child:nth-child(odd) {
+          grid-column: 1 / -1;
+        }
+      }
       .cols {
         display: grid;
         grid-template-columns: minmax(300px, 380px) 1fr;
@@ -2928,6 +2942,12 @@
       @media (hover: none) and (pointer: coarse) {
         html.digitando .nav { display: none; }
       }
+      /* etiquetas pequenas (entregue, sem preço, falta...) começam com maiúscula na tela */
+      .cap, .iEst, .iP.semP { display: inline-block; }
+      .negT.cap { display: block; } /* "Falta lançar compra" continua na linha de baixo */
+      /* Financeiro: os 5 botões de período cabem no celular sem cortar "Semana" */
+      @media (max-width: 420px) { .fnPer button { padding-left: 2px; padding-right: 2px; font-size: 13px; } }
+      .cap::first-letter, .iEst::first-letter, .iP.semP::first-letter { text-transform: uppercase; }
       /* busca da aba Medidas */
       .medBuscaC { padding-top: 12px; padding-bottom: 12px; }
       #medBusca { width: 100%; }
@@ -3871,10 +3891,10 @@
               </ol>
               <div class="fnLk"><label class="cpDlL">Da lista de <select id="cpDl" aria-label="Esta compra é da lista de qual dia"></select></label><button id="fornAbrir" type="button" class="fornBt">Fornecedores</button></div>
               <div class="add">
-                <input id="cpC" placeholder="Quem comprou (ex: João)" /><input
+                <input id="cpC" placeholder="Quem comprou" /><input
                   id="cpF"
                   autocomplete="off"
-                  placeholder="Fornecedor (ex: Roberto)"
+                  placeholder="Fornecedor"
                 /><datalist id="cpFl"></datalist>
               </div>
               <h3 class="sub">Itens da compra</h3>
@@ -3889,12 +3909,12 @@
                   <input
                     id="cpQ"
                     inputmode="decimal"
-                    placeholder="qtd"
+                    placeholder="Qtd"
                     style="flex: 0 1 80px"
                   /><select id="cpU" aria-label="Unidade"></select
                   ><input
                     id="cpP"
-                    placeholder="produto (ex: tomate cereja)"
+                    placeholder="Produto"
                     autocapitalize="none"
                   /><button id="cpA" class="pri">+ Item</button>
                 </div>
@@ -3936,23 +3956,23 @@
             </div>
           </div>
           <div class="p-med card medBuscaC">
-            <input id="medBusca" type="search" placeholder="Buscar produto em todas as medidas" aria-label="Buscar produto nas medidas" autocomplete="off" />
+            <input id="medBusca" type="search" placeholder="Buscar produto" aria-label="Buscar produto nas medidas" autocomplete="off" />
           </div>
           <div class="p-med card">
             <h2>Apelidos</h2>
             <p class="mut">
               Quando o pedido trouxer o apelido, o app troca pelo nome certo e
-              soma junto.
+              soma junto. Exemplo: breda vira abacate breda.
             </p>
             <div id="apl"></div>
             <div class="add">
               <input
                 id="apA"
-                placeholder="apelido (ex: breda)"
+                placeholder="Apelido"
                 autocapitalize="none"
               /><input
                 id="apP"
-                placeholder="nome certo (ex: abacate breda)"
+                placeholder="Nome certo"
                 autocapitalize="none"
               /><button id="apAdd" class="pri">Adicionar</button>
             </div>
@@ -3967,7 +3987,7 @@
             <div class="add">
               <input
                 id="mdP"
-                placeholder="produto (ex: cebola)"
+                placeholder="Produto"
                 autocapitalize="none"
               /><select id="mdU" aria-label="Unidade"></select
               ><button id="mdAdd" class="pri">Adicionar</button>
@@ -3981,7 +4001,7 @@
             </p>
             <div id="spl"></div>
             <div class="add">
-              <input id="spP" placeholder="produto (ex: repolho)" autocapitalize="none" /><button id="spAdd" class="pri">Adicionar</button>
+              <input id="spP" placeholder="Produto" autocapitalize="none" /><button id="spAdd" class="pri">Adicionar</button>
             </div>
           </div>
           <div class="p-med card">
@@ -3993,7 +4013,7 @@
             </p>
             <div id="cxl"></div>
             <div class="add">
-              <input id="cxP" placeholder="produto (ex: repolho)" autocapitalize="none" /><select id="cxG" aria-label="Unidade de compra (1 = ...)">
+              <input id="cxP" placeholder="Produto" autocapitalize="none" /><select id="cxG" aria-label="Unidade de compra (1 = ...)">
                 <option>caixa</option>
                 <option>kg</option>
                 <option>saco</option>
@@ -4002,7 +4022,7 @@
                 id="cxN"
                 type="text"
                 inputmode="decimal"
-                placeholder="qtd"
+                placeholder="Qtd"
                 style="max-width: 80px"
               /><select id="cxB" aria-label="Unidade dentro da caixa">
                 <option>bandeja</option>
@@ -4057,12 +4077,12 @@
                 <div class="add">
                   <input
                     id="esP"
-                    placeholder="produto (ex: abacate breda)"
+                    placeholder="Produto"
                     autocapitalize="none"
                   /><input
                     id="esQ"
                     inputmode="decimal"
-                    placeholder="qtd"
+                    placeholder="Qtd"
                     style="flex: 0 1 90px"
                   /><select id="esU" aria-label="Unidade"></select
                   ><button id="esAdd" class="pri">Adicionar</button>
@@ -4158,12 +4178,12 @@
         <option value="caminhao">Levar ao caminhão</option>
       </select>
       <div id="prCam" class="prCam">
-        <input id="prLocal" placeholder="Local (ex.: Portão 3, vaga 12)" aria-label="Local" />
+        <input id="prLocal" placeholder="Local" aria-label="Local" />
         <input id="prHora" type="time" aria-label="Horário (opcional)" />
       </div>
       <input
         id="prObs"
-        placeholder="Observação (ex.: caminhão branco, placa ABC-1D23)"
+        placeholder="Observação"
         aria-label="Observação"
         style="width: 100%; margin-top: 8px"
       />
@@ -5683,7 +5703,7 @@
             const selo =
               (p !== null ? '<span class="selo hoje">definido</span>' : '<span class="selo sem">sem preço</span>') +
               (m && p === null
-                ? `<span class="mut prAntTxt">anterior: ${brl(m.v)} (${m.d === hoje ? "hoje" : m.d.slice(8, 10) + "/" + m.d.slice(5, 7)})</span>`
+                ? `<span class="mut prAntTxt cap">anterior: ${brl(m.v)} (${m.d === hoje ? "hoje" : m.d.slice(8, 10) + "/" + m.d.slice(5, 7)})</span>`
                 : "");
             return (
               `<div class="prL" data-k="${esc(pk)}">` +
@@ -6130,7 +6150,7 @@
               `<div class="mut" style="margin-top:6px">Qual cliente é?</div>` +
               (par.length ? `<div class="cfParL">${par.map((n) => `<button data-ncl="${d.idx}" data-nome="${esc(n)}">${esc(n)}</button>`).join("")}</div>` : "") +
               `<div class="cfAc" style="margin-top:6px"><button data-nclnovo="${d.idx}" data-nome="${esc(orig)}">Cadastrar como novo</button>` +
-              (outros ? `<select data-nclsel="${d.idx}" aria-label="Escolher o cliente"><option value="">Outro cliente…</option>${outros}</select>` : "") +
+              (outros ? `<select data-nclsel="${d.idx}" aria-label="Escolher o cliente"><option value="">Outro…</option>${outros}</select>` : "") +
               `</div>`;
           } else h += `<div class="cfDvB"><button data-nesc="${d.idx}">É outro cliente</button></div>`;
           h += `</div>`;
@@ -6223,7 +6243,7 @@
               .join("") +
             (desN.length ? `<optgroup label="Desativados">${desN.map((n) => `<option value="${esc(n)}">${esc(n)} (desativado)</option>`).join("")}</optgroup>` : ""),
           sel = outros
-            ? `<select data-a="outro" aria-label="Escolher outro cliente"><option value="">Outro cliente…</option>${outros}</select>`
+            ? `<select data-a="outro" aria-label="Escolher outro cliente"><option value="">Outro…</option>${outros}</select>`
             : "";
         if (alvo)
           return (
@@ -7006,7 +7026,7 @@
               v = o[k];
             return (
               `<div class="pcR" data-q="${q}"><div class="pcN">${esc(fmt(q) + " " + AB[x.u] + " " + x.p)}</div>` +
-              `<div class="pcL2"><span class="pcPr">R$ <input class="pcv" data-k="${esc(k)}" inputmode="decimal" placeholder="preço/${AB[x.u]}" value="${v === undefined ? "" : String(v).replace(".", ",")}"></span><b class="pcS"></b></div>` +
+              `<div class="pcL2"><span class="pcPr">R$ <input class="pcv" data-k="${esc(k)}" inputmode="decimal" placeholder="Preço/${AB[x.u]}" value="${v === undefined ? "" : String(v).replace(".", ",")}"></span><b class="pcS"></b></div>` +
               (pcDica(x.p, x.u) ? `<div class="cpDica">${esc(pcDica(x.p, x.u))}</div>` : "") +
               `</div>`
             );
@@ -7848,7 +7868,7 @@
           rot = (t) => (grao === "mes" ? MESES[new Date(t).getMonth()].slice(0, 3) + "/" + String(new Date(t).getFullYear()).slice(2) : dd(t));
         return (
           `<h3 class="sub">Vendido × comprado</h3>` +
-          `<div class="fnLeg"><span><i class="v"></i>Vendido</span><span><i class="c"></i>Comprado</span><span class="mut">${grao === "mes" ? "por mês" : "por dia"}</span></div>` +
+          `<div class="fnLeg"><span><i class="v"></i>Vendido</span><span><i class="c"></i>Comprado</span><span class="mut">${grao === "mes" ? "Por mês" : "Por dia"}</span></div>` +
           `<div class="fnG" role="img" aria-label="Vendido e comprado ${grao === "mes" ? "por mês" : "por dia"}">` +
           serie
             .map(
@@ -7856,13 +7876,13 @@
                 `<div class="fnB${x.ab ? " ab" : ""}" data-fg="${esc(`${grao === "mes" ? cap(MESES[new Date(x.t).getMonth()]) + " de " + new Date(x.t).getFullYear() : dd(x.t)}: vendido ${brl(x.v)}, comprado ${brl(x.c)}, resultado ${sinal(rr(x.v - x.c))}${x.ab ? " (inclui a lista aberta, parcial)" : ""}`)}" role="button" tabindex="0" title="${rot(x.t)} · vendido ${brl(x.v)} · comprado ${brl(x.c)}${x.ab ? " · inclui a lista aberta (parcial)" : ""}"><div class="fnBb"><i class="v" style="height:${(x.v / max) * 100}%"></i><i class="c" style="height:${(x.c / max) * 100}%"></i></div><span>${rot(x.t)}${x.ab ? "*" : ""}</span></div>`,
             )
             .join("") +
-          `</div><p class="fnGsel" id="fnGsel">Toque numa barra para ver os valores.</p><p class="mut fnObs">${serie.some((x) => x.ab) ? "* inclui a lista aberta, ao vivo (parcial). " : ""}Lucro bruto = vendido − comprado no período. O que sobra no estoque entra como gasto no dia da compra.</p>`
+          `</div><p class="fnGsel" id="fnGsel">Toque numa barra para ver os valores.</p><p class="mut fnObs">${serie.some((x) => x.ab) ? "* Lista aberta, ainda parcial. " : ""}Lucro bruto = vendido − comprado. A compra conta no dia em que foi feita.</p>`
         );
       }
       // linha de produto (toque abre o detalhe)
       const linhaP = (p) =>
-        `<button type="button" class="fnP" data-fp="${esc(p.k)}"><div class="fnPn"><b>${esc(cap(p.n))}</b><span class="mut">vendeu ${fmt(p.vq)} ${un(p.u)} ›</span></div>` +
-        `<div class="fnPv"><span><span class="fnNw">vende ${brl(p.pv)}</span> · <span class="fnNw">paga ${brl(p.pc)} / ${un(p.u)}</span></span><b class="${p.mu < 0 ? "neg" : "pos"}">${sinal(p.mu)} / ${un(p.u)} (${pctTxt(p.pct)})</b></div></button>`;
+        `<button type="button" class="fnP" data-fp="${esc(p.k)}"><div class="fnPn"><b>${esc(cap(p.n))}</b><span class="mut">Vendeu ${fmt(p.vq)} ${un(p.u)} ›</span></div>` +
+        `<div class="fnPv"><span><span class="fnNw">Vende ${brl(p.pv)}</span> · <span class="fnNw">paga ${brl(p.pc)} / ${un(p.u)}</span></span><b class="${p.mu < 0 ? "neg" : "pos"}">${sinal(p.mu)} / ${un(p.u)} (${pctTxt(p.pct)})</b></div></button>`;
       function renderFin() {
         const box = $("finBox");
         if (!box) return;
@@ -7899,7 +7919,7 @@
               : `<b>${esc(per.rot)}</b>`) +
             `<button type="button" data-fn="1" aria-label="Próximo período"${atual ? " disabled" : ""}>›</button></div>`;
         h +=
-          `<div class="fnK"><div><span>Vendido</span><b>${brl(d.V)}</b><small>${d.nl ? pl(d.nl, "lista fechada", "listas fechadas") : ""}${d.nl && d.aberta ? " + " : ""}${d.aberta ? "lista aberta (ainda não fechada)" : ""}</small></div>` +
+          `<div class="fnK"><div><span>Vendido</span><b>${brl(d.V)}</b><small>${pl(d.nl + (d.aberta ? 1 : 0), "lista")}</small></div>` +
           `<div><span>Comprado</span><b>${brl(d.C)}</b><small>${pl(d.nc, "compra")}</small></div>` +
           `<div><span>Lucro bruto</span><b class="${d.R < 0 ? "neg" : "pos"}">${sinal(d.R)}</b></div>` +
           `<div><span>Margem</span><b>${pctTxt(d.M)}</b></div></div>`;
@@ -7951,7 +7971,7 @@
             semMedida
               .map(
                 (x) =>
-                  `<div class="fnL fnLs fnMedL"><span>${esc(cap(x.n))} <small class="mut">${[x.comp.length ? "comprado em " + x.comp.join(" e ") : "", x.vend.length ? "vendido em " + x.vend.join(" e ") : ""].filter(Boolean).join(", ")}</small></span>` +
+                  `<div class="fnL fnLs fnMedL"><span>${esc(cap(x.n))} <small class="mut">${[x.comp.length ? "comprado em " + x.comp.join(" e ") : "", x.vend.length ? "vendido em " + x.vend.join(" e ") : ""].filter(Boolean).join(", ").replace(/^./, (l) => l.toUpperCase())}</small></span>` +
                   `<button type="button" data-fmed="${esc(x.n)}" data-fu1="${esc(x.us[0] || "")}" data-fu2="${esc(x.us[1] || "")}">Cadastrar</button></div>`,
               )
               .join("");
@@ -7960,7 +7980,7 @@
             `<h3 class="sub">Vendido sem compra no período</h3>` +
             `<p class="mut fnObs" style="margin:-4px 0 4px">O custo desses produtos não entrou. O lucro está maior que o real: falta lançar a compra?</p>` +
             semCusto
-              .map((p) => `<button type="button" class="fnL" data-fp="${esc(p.k)}"><span>${esc(cap(p.n))} <small class="mut">vendeu ${fmt(p.vq)} ${un(p.u)}</small></span><b>${brl(p.vv)} ›</b></button>`)
+              .map((p) => `<button type="button" class="fnL" data-fp="${esc(p.k)}"><span>${esc(cap(p.n))} <small class="mut">Vendeu ${fmt(p.vq)} ${un(p.u)}</small></span><b>${brl(p.vv)} ›</b></button>`)
               .join("");
         // clientes
         h += `<h3 class="sub">Clientes que mais compram</h3>`;
@@ -9004,7 +9024,7 @@
           `<h2 style="margin:0 0 10px;font-size:17px">Lista</h2>` +
           `<label class="nmL">Dia de trabalho <input type="date" id="nmDia" value="${dataLista()}"></label>` +
           `<p class="mut nmObs">Vendas e compras desta lista contam nesse dia no Financeiro.</p>` +
-          `<label class="nmL">Nome (opcional) <input id="nmNome" maxlength="40" placeholder="automático: Lista de ${diaTxt(dataLista())}" value="${nomeAuto(nomeLista) ? "" : esc(nomeLista)}"></label>` +
+          `<label class="nmL">Nome (opcional) <input id="nmNome" maxlength="40" placeholder="Lista de ${diaTxt(dataLista())}" value="${nomeAuto(nomeLista) ? "" : esc(nomeLista)}"></label>` +
           (quando ? `<p class="mut nmObs">${x.t ? "Primeiro pedido colado" : "Lista começou"} em ${quando}.</p>` : "") +
           `<div class="bar2" style="margin-top:10px"><button type="button" class="pri" data-nm="ok">Salvar</button><button type="button" data-nm="">Cancelar</button></div>`;
         d.onclick = (e) => {
@@ -9334,7 +9354,7 @@
                   : y.p === null
                     ? porP
                       ? `<button type="button" class="ccPr" data-a="cpr" data-id="${c.id}" data-i="${i}" data-k="${esc(y.k)}">Pôr preço</button>`
-                      : '<small class="mut">sem preço</small>'
+                      : '<small class="mut cap">sem preço</small>'
                     : porP
                       ? `<button type="button" class="ccPrE" data-a="cpr" data-id="${c.id}" data-i="${i}" data-k="${esc(y.k)}" title="Mudar o preço">${brl(y.p)}</button> · <b>${brl(y.sub)}</b>`
                       : `${brl(y.p)} · <b>${brl(y.sub)}</b>`
@@ -9519,9 +9539,9 @@
                       `</div>`,
                   )
                   .join("") +
-                `<div class="edI edNovo"><input class="edQ" inputmode="decimal" placeholder="qtd" aria-label="Quantidade do item novo">` +
+                `<div class="edI edNovo"><input class="edQ" inputmode="decimal" placeholder="Qtd" aria-label="Quantidade do item novo">` +
                 `<select class="edU" aria-label="Unidade do item novo">${ops("caixa")}</select>` +
-                `<input class="edP" placeholder="produto" aria-label="Produto novo">` +
+                `<input class="edP" placeholder="Produto" aria-label="Produto novo">` +
                 `<button type="button" class="edAdd">+ Item</button></div>` +
                 `<div class="edAc">` +
                 (nomesCadastro().length
@@ -9929,7 +9949,7 @@
                     `<div class="acCp" hidden>` +
                     `<input class="acF" list="acFl" placeholder="Fornecedor" autocomplete="off" aria-label="Fornecedor de ${esc(e.n)}">` +
                     (comPreco
-                      ? `<input class="acP" inputmode="decimal" placeholder="Preço por ${esc(un)} (pode ficar vazio)" aria-label="Preço de compra por ${esc(un)}">`
+                      ? `<input class="acP" inputmode="decimal" placeholder="Preço (opcional)" aria-label="Preço de compra por ${esc(un)}">`
                       : "") +
                     `</div>`
                   : "") +
@@ -10147,9 +10167,9 @@
               `<div class="hpRes">` +
               cel("Começou com", inicio) +
               cel("Entrou", entrou) +
-              cel("Saiu", saiu, perdeu ? `${fmt(perdeu)} de perda` : "") +
+              cel("Saiu", saiu, perdeu ? `Inclui ${fmt(perdeu)} de perda` : "") +
               // sempre 4 quadros: a contagem vira uma nota no último
-              cel(aberta ? "Está agora" : "Terminou com", final, ajuste ? `contagem corrigiu ${ajuste > 0 ? "+" : "−"}${fmt(Math.abs(ajuste))}` : "") +
+              cel(aberta ? "Está agora" : "Terminou com", final, ajuste ? `Contagem corrigiu ${ajuste > 0 ? "+" : "−"}${fmt(Math.abs(ajuste))}` : "") +
               `</div>`
             : `<p class="mut">Nenhum movimento deste produto ${aberta ? "na lista aberta" : "na última lista"}. Estoque agora: ${qt(e.q)} ${esc(un)}.</p>`);
         d.showModal();
@@ -10554,9 +10574,10 @@
         ultimaAv = av;
         pendN = pend;
         $("stats").innerHTML =
-          `<span><b>${cl.size}</b> clientes</span><span><b>${L.rows.length}</b> produtos</span><span><b>${fmt(caixas)}</b> caixas a comprar</span>` +
+          `<span><b>${cl.size}</b> ${cl.size === 1 ? "cliente" : "clientes"}</span><span><b>${L.rows.length}</b> ${L.rows.length === 1 ? "produto" : "produtos"}</span>` +
+          `<span><b>${fmt(caixas)}</b> ${caixas > 0 && caixas <= 1 ? "caixa" : "caixas"} a comprar</span>` +
           resumoDia(cl) +
-          (pend ? `<span class="w"><b>${pend}</b> pendências</span>` : "");
+          (pend ? `<span class="w"><b>${pend}</b> ${pend === 1 ? "pendência" : "pendências"}</span>` : "");
         $("bP").textContent = $("bP2").textContent =
           pend + av.length + sug.length || "";
         let h = "";
@@ -10621,7 +10642,7 @@
                 dica = u
                   ? `Dica: o cadastro de “${esc(p.prod)}” é 1 ${esc(gAtual)} = ${u.q} ${esc(u.b)}. O cliente escreveu ${esc(p.un)}, que não faz parte dessa conversão. Se esse produto também vem em ${esc(p.un)}, cadastre a nova conversão abaixo (ela substitui a atual). Ex.: se 1 kg = 12 bandejas, digite 12.`
                   : `Dica: o app esperava ${esc(p.pad || "outra unidade")}, mas o cliente escreveu ${esc(p.un)}.`;
-                acoes = `<span class="cvf">1 <select class="cg">${opt(GS, gDef)}</select> = <input class="cq" type="number" inputmode="numeric" min="1" placeholder="qtd" style="width: 72px" /> <select class="cb">${opt(BS, bDef)}</select> <button class="chip" data-pd="conv" data-i="${i}">Salvar conversão</button></span>`;
+                acoes = `<span class="cvf">1 <select class="cg">${opt(GS, gDef)}</select> = <input class="cq" type="number" inputmode="numeric" min="1" placeholder="Qtd" style="width: 72px" /> <select class="cb">${opt(BS, bDef)}</select> <button class="chip" data-pd="conv" data-i="${i}">Salvar conversão</button></span>`;
               }
               return `<p><b>${esc(p.c)}</b>: ${esc(p.t)}<br><span class="mut" style="color:inherit">${esc(p.m)}</span><br><span class="mut" style="color:inherit">${dica}</span><br>${acoes}<br><button class="chip" data-pd="ok" data-i="${i}">Deixar assim mesmo</button><button class="chip" data-pd="ign" data-i="${i}">Ignorar este item</button></p>`;
             };
@@ -11528,8 +11549,8 @@
                   q = en ? en.q : 0,
                   r = tabR(x.n, x.u);
                 return (
-                  `<div class="er" data-k="${esc(k)}" data-n="${esc(x.n)}" data-u="${x.u}"><div class="e1"><span class="pn">${esc(x.n)}</span><span class="mut">${AB[x.u]}</span><span class="ev${q < 0 ? " neg" : ""}">${fmt(q)}${r ? ` <small class="mut">(${fmt(r2(q / r))} ${bigAB(x.n)})</small>` : ""}${q < 0 ? ' <small class="negT">falta lançar compra</small>' : ""}</span>${en ? `<button class="lnk esRen" data-a="ren" aria-label="Renomear ${esc(x.n)}">Renomear</button><button class="xx" data-a="x" aria-label="Remover do estoque">✕</button>` : ""}</div>` +
-                  `<div class="ea"><input inputmode="decimal" placeholder="qtd (2, 1/2, 3cx)" aria-label="Quantidade de ${esc(x.n)}"><button data-a="in">+ Compra</button><button data-a="perda">− Perda</button><button data-a="cont">Contei</button></div>` +
+                  `<div class="er" data-k="${esc(k)}" data-n="${esc(x.n)}" data-u="${x.u}"><div class="e1"><span class="pn">${esc(x.n)}</span><span class="mut">${AB[x.u]}</span><span class="ev${q < 0 ? " neg" : ""}">${fmt(q)}${r ? ` <small class="mut">(${fmt(r2(q / r))} ${bigAB(x.n)})</small>` : ""}${q < 0 ? ' <small class="negT cap">falta lançar compra</small>' : ""}</span>${en ? `<button class="lnk esRen" data-a="ren" aria-label="Renomear ${esc(x.n)}">Renomear</button><button class="xx" data-a="x" aria-label="Remover do estoque">✕</button>` : ""}</div>` +
+                  `<div class="ea"><input inputmode="decimal" placeholder="Qtd" aria-label="Quantidade de ${esc(x.n)}"><button data-a="in">+ Compra</button><button data-a="perda">− Perda</button><button data-a="cont">Contei</button></div>` +
                   (semConv.has(sem(x.n)) ? `<div class="mut esAv">Estoque em ${semConv.get(sem(x.n)).map((u) => AB[u] || u).join(" e ")}. Cadastre a conversão em Medidas para juntar numa linha só.</div>` : "") +
                   `</div>`
                 );
@@ -11709,7 +11730,7 @@
               return `<button type="button" class="cmpOp${uAtual === u ? " on" : ""}" data-cmpu="${u}"><b>${fmt(c.q)} ${AB[u]}</b><small class="mut">${det}</small></button>`;
             })
             .join("") +
-          faltam.map((u) => `<button type="button" class="cmpOp off" data-cmpmed="${u}"><b>${AB[u]}</b><small class="mut">cadastrar medida</small></button>`).join("") +
+          faltam.map((u) => `<button type="button" class="cmpOp off" data-cmpmed="${u}"><b>${AB[u]}</b><small class="mut cap">cadastrar medida</small></button>`).join("") +
           `</div>${uAtual ? `<button type="button" class="lnk cmpVolta" data-cmpu="">Voltar ao automático</button>` : ""}</div>`
         );
       }
@@ -12544,7 +12565,7 @@
       const sit = (x) => {
         const d = dif(x);
         return d === null
-          ? '<span class="mut">falta contar</span>'
+          ? '<span class="mut cap">falta contar</span>'
           : d === 0
             ? '<span class="ok">ok ✓</span>'
             : `<span class="wn">${d < 0 ? "faltou" : "sobrou"} ${fmt(Math.abs(d))} ${AB[x.u]}</span>`;
@@ -12618,10 +12639,10 @@
                     c.its
                       .map(
                         (x, i) =>
-                          `<div class="br ${dif(x) === 0 ? "o" : "f"}" data-i="${i}"><div><span class="pn">${esc(x.p)}</span><span class="conta">Comprado ${fmt(x.q)} ${AB[x.u]}</span></div><div class="bc st">${sit(x)}</div><div class="bm">${c.auto ? `<label>Comprado de <input class="cfI" autocomplete="off" placeholder="fornecedor" value="${esc(x.f || "")}"></label>` : ""}<label>Recebido <input class="ei rc" inputmode="decimal" value="${x.rec == null ? "" : String(x.rec).replace(".", ",")}" placeholder="0"> ${AB[x.u]}</label></div></div>`,
+                          `<div class="br ${dif(x) === 0 ? "o" : "f"}" data-i="${i}"><div><span class="pn">${esc(x.p)}</span><span class="conta">Comprado ${fmt(x.q)} ${AB[x.u]}</span></div><div class="bc st">${sit(x)}</div><div class="bm">${c.auto ? `<label>Comprado de <input class="cfI" autocomplete="off" placeholder="Fornecedor" value="${esc(x.f || "")}"></label>` : ""}<label>Recebido <input class="ei rc" inputmode="decimal" value="${x.rec == null ? "" : String(x.rec).replace(".", ",")}" placeholder="0"> ${AB[x.u]}</label></div></div>`,
                       )
                       .join("") +
-                    `<div class="add"><input class="cfF" autocomplete="off" placeholder="Comprado de quem" value="${esc(c.f === "A informar" ? "" : c.f)}"><input class="cfN" placeholder="Conferido por (nome)" value="${esc(c.por || disco.get("ceasa-conferente") || "Lucas")}"><input class="cfO" placeholder="Observação (opcional)" value="${esc(c.obs || "")}"></div><div class="bar2"><button data-a="fin" class="pri">Concluir conferência</button></div></div>`,
+                    `<div class="add"><input class="cfF" autocomplete="off" placeholder="Comprado de quem" value="${esc(c.f === "A informar" ? "" : c.f)}"><input class="cfN" placeholder="Conferido por" value="${esc(c.por || disco.get("ceasa-conferente") || "Lucas")}"><input class="cfO" placeholder="Observação (opcional)" value="${esc(c.obs || "")}"></div><div class="bar2"><button data-a="fin" class="pri">Concluir conferência</button></div></div>`,
                 )
                 .join("")
             : '<p class="vazio">Nenhuma compra esperando conferência.</p>') +
@@ -12823,7 +12844,7 @@
             cs
               .map((c) => {
                 const f = pcTotal(c).f;
-                return `<div class="cpSemL"><span>${esc(cap(c.f))} <small class="mut">falta ${f} preço${f > 1 ? "s" : ""}</small></span><button data-pcp="${c.id}">Preços</button></div>`;
+                return `<div class="cpSemL"><span>${esc(cap(c.f))} <small class="mut cap">falta ${f} preço${f > 1 ? "s" : ""}</small></span><button data-pcp="${c.id}">Preços</button></div>`;
               })
               .join("") +
             `</div>`
@@ -12838,7 +12859,7 @@
               (x, i) =>
                 `<div class="cpIt"><div class="cpL1"><label class="chk"><input type="checkbox" class="ck" data-i="${i}"${x.sel ? " checked" : ""} aria-label="Marcar ${esc(x.p)} para este fornecedor"></label><span class="cpN">${esc(x.p)}</span>${podePC() ? `<b class="cpSub" data-i="${i}"></b>` : ""}<button class="xx" data-i="${i}" aria-label="Tirar item">✕</button></div>` +
                 `<div class="cpL2${podePC() ? " comP" : ""}"><input class="cq2" data-i="${i}" inputmode="decimal" value="${String(x.q).replace(".", ",")}" aria-label="Quantidade comprada de ${esc(x.p)}"><select class="cu" data-i="${i}" aria-label="Unidade de ${esc(x.p)}">${Object.keys(AB).map((u) => `<option value="${u}"${u === x.u ? " selected" : ""}>${AB[u]}</option>`).join("")}</select>` +
-                (podePC() ? `<span class="cpPr">R$<input class="cpv" data-i="${i}" inputmode="decimal" placeholder="preço/${AB[x.u]}" value="${esc(x.pv || "")}" aria-label="Preço de ${esc(x.p)} por ${AB[x.u]}"></span>` : "") +
+                (podePC() ? `<span class="cpPr">R$<input class="cpv" data-i="${i}" inputmode="decimal" placeholder="Preço/${AB[x.u]}" value="${esc(x.pv || "")}" aria-label="Preço de ${esc(x.p)} por ${AB[x.u]}"></span>` : "") +
                 `</div>` +
                 (x.ja ? `<div class="cpDica">${esc(x.ja)}</div>` : "") +
                 (x.av != null
