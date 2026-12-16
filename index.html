@@ -2923,6 +2923,11 @@
       @media (min-width: 560px) {
         .hpRes { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
       }
+      /* teclado aberto no celular: a barra de baixo some (no iPhone ela subia junto com o teclado) */
+      /* só em tela de toque (celular / tablet sem mouse); no computador a barra fica */
+      @media (hover: none) and (pointer: coarse) {
+        html.digitando .nav { display: none; }
+      }
       /* busca da aba Medidas */
       .medBuscaC { padding-top: 12px; padding-bottom: 12px; }
       #medBusca { width: 100%; }
@@ -8458,6 +8463,28 @@
         b.textContent = aberta ? "Mostrar menos" : `Ver todas (${linhas.length})`;
         box.appendChild(b);
       }
+
+      // ---------- teclado aberto no celular: esconde a barra de baixo ----------
+      // No iPhone a barra presa no rodapé sobe junto com o teclado e tampa a tela.
+      // Enquanto um campo de digitação estiver em uso, ela some; volta quando o teclado fecha.
+      (() => {
+        const digita = (el) =>
+          !!el &&
+          (el.tagName === "TEXTAREA" || el.tagName === "SELECT" || (el.tagName === "INPUT" && !/^(checkbox|radio|button|submit|reset|file|range|color)$/i.test(el.type)));
+        let t = 0;
+        document.addEventListener("focusin", (e) => {
+          if (!digita(e.target)) return;
+          clearTimeout(t);
+          document.documentElement.classList.add("digitando");
+        });
+        document.addEventListener("focusout", () => {
+          clearTimeout(t);
+          // espera um instante: se o foco for para outro campo, a barra continua escondida
+          t = setTimeout(() => {
+            if (!digita(document.activeElement)) document.documentElement.classList.remove("digitando");
+          }, 150);
+        });
+      })();
 
       // ---------- botão flutuante "↑ Topo" (aparece quando a tela desce muito) ----------
       (() => {
