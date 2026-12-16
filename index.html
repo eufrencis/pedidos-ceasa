@@ -2156,11 +2156,17 @@
       button.fnBar {
         padding: 6px 4px;
       }
+      /* janela de detalhe: só no espaço livre (no iPhone a faixa da hora borrava o topo) */
       #finDlg {
         width: min(640px, 96vw);
         max-height: 90vh;
+        max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 32px);
         overflow-y: auto;
+        margin: auto;
+        top: env(safe-area-inset-top, 0px);
+        bottom: env(safe-area-inset-bottom, 0px);
       }
+      #finDet:focus { outline: none; }
       #finDlg h2 {
         margin: 4px 0 0;
         font-size: 18px;
@@ -2304,8 +2310,12 @@
       .fnB { cursor: pointer; border-radius: 4px; }
       .fnB.sel { background: var(--bg); outline: 1px solid var(--line); }
       .fnGsel { margin: 6px 0 0; font-size: 13.5px; min-height: 1.4em; }
-      .fnPdfL { display: flex; justify-content: flex-end; margin: 8px 0 4px; }
-      .fnPdfL button { min-height: 40px; }
+      /* título da aba com o botão PDF ao lado */
+      .fnTit { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+      .fnTit h2 { margin: 0; }
+      #finPdf { min-height: 36px; padding: 6px 14px; font-size: 14px; }
+      /* comparação de preço do fornecedor: linha própria embaixo da média */
+      .fnCmp { font-size: 13px; margin-top: 2px; }
       /* dia da lista, Fechar lista e entregas pendentes */
       #dlB {
         font-size: 12.5px;
@@ -2913,12 +2923,13 @@
       @media (min-width: 560px) {
         .hpRes { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
       }
-      /* Consolidados no computador: duas colunas; a lista aberta (expandida) ocupa a largura toda */
-      @media (min-width: 1000px) {
-        #conL { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; align-items: start; }
-        #conL > details.cd[open], #conL > :not(details) { grid-column: 1 / -1; }
-        #conL > details.cd:nth-last-child(2):not([open]) { border-bottom: 0; }
-      }
+      /* busca da aba Medidas */
+      .medBuscaC { padding-top: 12px; padding-bottom: 12px; }
+      #medBusca { width: 100%; }
+      /* Consolidados: as listas ficam uma por linha; dentro da lista aberta, os clientes ficam em
+         duas colunas só quando cabe (cada coluna com pelo menos 340px); o cliente aberto ocupa a largura toda */
+      .ccGrade { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); column-gap: 28px; align-items: start; }
+      .ccGrade > details[open] { grid-column: 1 / -1; }
       /* janela "pedido mudou depois da entrega" (e descartar / apagar lista com entregas) */
       #mudDlg { width: min(480px, 94vw); max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 32px); overflow-y: auto; top: env(safe-area-inset-top, 0px); bottom: env(safe-area-inset-bottom, 0px); margin: auto; }
       #mudDlg h3 { margin: 0 0 6px; font-size: 17px; }
@@ -3919,6 +3930,9 @@
               <div id="cliFeitos" class="grid"></div>
             </div>
           </div>
+          <div class="p-med card medBuscaC">
+            <input id="medBusca" type="search" placeholder="Buscar produto em todas as medidas" aria-label="Buscar produto nas medidas" autocomplete="off" />
+          </div>
           <div class="p-med card">
             <h2>Apelidos</h2>
             <p class="mut">
@@ -3994,7 +4008,7 @@
             </div>
           </div>
           <div class="p-fin card">
-            <h2>Financeiro</h2>
+            <div class="fnTit"><h2>Financeiro</h2><button type="button" id="finPdf" title="Gerar PDF do período escolhido">PDF</button></div>
             <p class="mut" style="margin: 0 0 8px">Só quem tem acesso ao financeiro vê esta aba.</p>
             <div id="finBox"></div>
           </div>
@@ -7879,7 +7893,6 @@
               ? `<input type="date" id="finData" value="${new Date(per.ini).toLocaleDateString("sv-SE")}" max="${isoDia(limite)}" aria-label="Escolher o dia">`
               : `<b>${esc(per.rot)}</b>`) +
             `<button type="button" data-fn="1" aria-label="Próximo período"${atual ? " disabled" : ""}>›</button></div>`;
-        h += `<div class="fnPdfL"><button type="button" id="finPdf">Gerar PDF deste período</button></div>`;
         h +=
           `<div class="fnK"><div><span>Vendido</span><b>${brl(d.V)}</b><small>${d.nl ? pl(d.nl, "lista fechada", "listas fechadas") : ""}${d.nl && d.aberta ? " + " : ""}${d.aberta ? "lista aberta (ainda não fechada)" : ""}</small></div>` +
           `<div><span>Comprado</span><b>${brl(d.C)}</b><small>${pl(d.nc, "compra")}</small></div>` +
@@ -8047,6 +8060,7 @@
           { rodape: "Uso interno. Lucro bruto = vendido - comprado no período." },
         );
       }
+      $("finPdf").onclick = () => finPdf(); // botão no título da aba
       $("finBox").addEventListener("click", (e) => {
         // toque numa barra do gráfico: mostra os valores embaixo
         const bg = e.target.closest(".fnB[data-fg]");
@@ -8057,7 +8071,6 @@
           if (sel) sel.textContent = bg.dataset.fg;
           return;
         }
-        if (e.target.closest("#finPdf")) return finPdf();
         const m = e.target.closest("button[data-fm]");
         if (m) {
           finModo = m.dataset.fm;
@@ -8132,7 +8145,13 @@
         const dl = finDetDlg();
         finPilha = [alvo];
         finDetDesenhar();
-        if (!dl.open) dl.showModal();
+        if (!dl.open) {
+          dl.showModal();
+          // o iPhone marcaria o "Fechar" como selecionado (contorno verde): o foco vai para o conteúdo
+          const det = $("finDet");
+          det.tabIndex = -1;
+          det.focus({ preventScroll: true });
+        }
       }
       function finDetAtualizar(d, per) {
         finDetCtx = { d, per };
@@ -8203,9 +8222,14 @@
             IT = {};
           for (const c of CP)
             for (const [pk, o] of Object.entries(c.its || {})) {
-              const x = IT[pk] || (IT[pk] = { k: pk, n: o.n, u: o.u, q: 0, v: 0, min: Infinity, max: 0 });
+              const x = IT[pk] || (IT[pk] = { k: pk, n: o.n, u: o.u, q: 0, v: 0, qs: 0, min: Infinity, max: 0 });
+              if (!(o.v > 0)) {
+                x.qs = rr(x.qs + o.q + (o.qs || 0)); // lançado sem preço: não entra na média
+                continue;
+              }
               x.q = rr(x.q + o.q);
               x.v = rr(x.v + o.v);
+              x.qs = rr(x.qs + (o.qs || 0));
               if (o.q > 0) {
                 const pu = o.v / o.q;
                 x.min = Math.min(x.min, pu);
@@ -8216,7 +8240,7 @@
           const outros = (pk) => {
             let q = 0,
               v = 0;
-            for (const c of d.compras) if (fornK(c.f) !== k && c.its && c.its[pk]) (q += c.its[pk].q), (v += c.its[pk].v);
+            for (const c of d.compras) if (fornK(c.f) !== k && c.its && c.its[pk] && c.its[pk].v > 0) (q += c.its[pk].q), (v += c.its[pk].v); // só compras com preço
             return q ? v / q : null;
           };
           h += `<h2>${esc(nome)}</h2><p class="mut fnDp">Fornecedor · ${esc(per.rot)}</p>`;
@@ -8227,17 +8251,26 @@
           ]);
           h += `<h3 class="sub">Produtos</h3>`;
           const its = Object.values(IT)
-            .filter((x) => x.q)
+            .filter((x) => x.q || x.qs)
             .sort((a2, b2) => b2.v - a2.v);
           h += its.length
             ? its
                 .map((x) => {
+                  const semP = x.qs ? `${fmt(x.qs)} ${un(x.u)} sem preço` : "";
+                  if (!x.q)
+                    // só compra sem preço: não tem média nem comparação
+                    return (
+                      `<button type="button" class="fnP" data-fp="${esc(x.k)}"><div class="fnPn"><b>${esc(cap(x.n))}</b><span class="mut">${fmt(x.qs)} ${un(x.u)} · sem preço ›</span></div>` +
+                      `<div class="fnPv"><span class="neg">a compra foi lançada sem preço</span></div></button>`
+                    );
                   const pm = x.v / x.q,
                     o = outros(x.k),
-                    cmp = o === null ? "" : pm <= o ? `<span class="pos">mais barato que os outros (${brl(o)})</span>` : `<span class="neg">mais caro que os outros (${brl(o)})</span>`;
+                    cmp = o === null ? "" : pm <= o + 0.005 ? `<span class="pos">mais barato que os outros (${brl(o)})</span>` : `<span class="neg">mais caro que os outros (${brl(o)})</span>`;
                   return (
                     `<button type="button" class="fnP" data-fp="${esc(x.k)}"><div class="fnPn"><b>${esc(cap(x.n))}</b><span class="mut">${fmt(x.q)} ${un(x.u)} · ${brl(x.v)} ›</span></div>` +
-                    `<div class="fnPv"><span>média ${brl(pm)}/${un(x.u)}${x.max > x.min + 0.005 ? ` · de ${brl(x.min)} a ${brl(x.max)}` : ""}</span>${cmp}</div></button>`
+                    `<div class="fnPv"><span>média ${brl(pm)}/${un(x.u)}${x.max > x.min + 0.005 ? ` · de ${brl(x.min)} a ${brl(x.max)}` : ""}${semP ? ` · mais ${semP}` : ""}</span></div>` +
+                    (cmp ? `<div class="fnCmp">${cmp}</div>` : "") +
+                    `</button>`
                   );
                 })
                 .join("")
@@ -8388,12 +8421,34 @@
         else medAbertas.add(id);
         medRecolher1(id);
       });
-      // recolhe/abre uma lista
+      // busca do topo da aba Medidas: filtra todas as listas de uma vez pelo nome
+      let medQ = "";
+      $("medBusca").addEventListener("input", (e) => {
+        medQ = sem(e.target.value).trim();
+        medRecolher();
+      });
+      // recolhe/abre uma lista (com busca: mostra só o que bate, sem recolher)
       function medRecolher1(id) {
         const box = $(id);
-        box.querySelectorAll(".medMais").forEach((x) => x.remove());
+        box.querySelectorAll(".medMais, .medNada").forEach((x) => x.remove());
         const linhas = [...box.children].filter((x) => x.classList.contains("sv")),
           aberta = medAbertas.has(id);
+        if (medQ) {
+          let n = 0;
+          for (const x of linhas) {
+            // só o texto do nome (o primeiro bloco da linha), não as opções do seletor de unidade
+            const ok = sem((x.firstElementChild || x).textContent).includes(medQ);
+            x.hidden = !ok;
+            if (ok) n++;
+          }
+          if (!n && linhas.length) {
+            const p = document.createElement("p");
+            p.className = "mut medNada";
+            p.textContent = "Nada com esse nome aqui.";
+            box.appendChild(p);
+          }
+          return;
+        }
         if (linhas.length <= MED_MOSTRA) return linhas.forEach((x) => (x.hidden = false));
         linhas.forEach((x, i) => (x.hidden = !aberta && i >= MED_MOSTRA));
         const b = document.createElement("button");
@@ -9273,7 +9328,7 @@
           fl = (c.rows || []).filter((r) => r.falt > 0);
         return (
           (fl.length ? `<p class="mut conFalt">Faltou: ${fl.map((r) => `${esc(r.n)} ${fmt(r.falt)} ${AB[r.u]}`).join(", ")}</p>` : "") +
-          (cs.length ? cs.map((x, i) => consLinhaCli(c, i, x, false)).join("") : '<p class="mut">Nenhum cliente nesta lista.</p>')
+          (cs.length ? `<div class="ccGrade">${cs.map((x, i) => consLinhaCli(c, i, x, false)).join("")}</div>` : '<p class="mut">Nenhum cliente nesta lista.</p>')
         );
       }
       // resumo na linha da lista fechada: quantos clientes e o total vendido
@@ -10066,8 +10121,8 @@
               cel("Começou com", inicio) +
               cel("Entrou", entrou) +
               cel("Saiu", saiu, perdeu ? `${fmt(perdeu)} de perda` : "") +
-              (ajuste ? cel("Contagem", ajuste) : "") +
-              cel(aberta ? "Está agora" : "Terminou com", final) +
+              // sempre 4 quadros: a contagem vira uma nota no último
+              cel(aberta ? "Está agora" : "Terminou com", final, ajuste ? `contagem corrigiu ${ajuste > 0 ? "+" : "−"}${fmt(Math.abs(ajuste))}` : "") +
               `</div>`
             : `<p class="mut">Nenhum movimento deste produto ${aberta ? "na lista aberta" : "na última lista"}. Estoque agora: ${qt(e.q)} ${esc(un)}.</p>`);
         d.showModal();
@@ -12202,7 +12257,8 @@
           pages = [],
           hh = (x) => (x.h !== undefined ? HH : RH);
         let cur = [],
-          used = 0;
+          used = 0,
+          titulo = null; // último título de tabela: se a tabela continua na página seguinte, ele aparece de novo lá
         for (const r of rows) {
           if (r.quebra) {
             // {quebra: 1} = começa página nova (romaneio: um cliente por página)
@@ -12211,6 +12267,7 @@
               cur = [];
               used = 0;
             }
+            titulo = null;
             continue;
           }
           const need = hh(r) + (r.h !== undefined ? RH : 0); // um título de compra nunca fica sozinho no fim da página
@@ -12218,7 +12275,12 @@
             pages.push(cur);
             cur = [];
             used = 0;
+            if (r.h === undefined && titulo) {
+              cur.push({ h: titulo.h + " (continuação)", s: titulo.s, r: titulo.r, rk: titulo.rk });
+              used += HH;
+            }
           }
+          if (r.h !== undefined) titulo = r;
           cur.push(r);
           used += hh(r);
         }
