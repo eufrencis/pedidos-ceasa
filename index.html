@@ -55,7 +55,15 @@
       * {
         box-sizing: border-box;
       }
+      /* a página ocupa sempre pelo menos a tela inteira: no iPhone (app na tela de início), página curta
+         fazia a barra de baixo "flutuar" acima do fim da tela */
+      html {
+        min-height: 100%;
+        background: var(--bg);
+      }
       body {
+        min-height: 100vh;
+        min-height: 100dvh;
         margin: 0;
         background: var(--bg);
         color: var(--ink);
