@@ -226,6 +226,23 @@
         border-radius: 3px;
         background: var(--ac);
       }
+      /* computador: o cartão ocupa a largura toda, numa linha só: contagem à esquerda, barras à direita */
+      @media (min-width: 901px) {
+        .stats {
+          max-width: none;
+          display: grid;
+          grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+          align-items: center;
+          column-gap: 28px;
+          padding: 12px 18px;
+        }
+        .stats:empty {
+          display: none;
+        }
+        .stB {
+          margin-top: 0;
+        }
+      }
       .cols {
         display: grid;
         grid-template-columns: minmax(300px, 380px) 1fr;
@@ -10782,7 +10799,7 @@
             : "";
           const st0 =
             l.q < 0
-              ? `Estoque negativo: ${fmt(-l.q)} ${u} já saíram antes de lançar a compra (entram no Falta)`
+              ? `Estoque negativo: ${fmt(-l.q)} ${u} saíram antes de lançar a compra.`
               : l.q <= 0
               ? "Sem estoque"
               : l.f
