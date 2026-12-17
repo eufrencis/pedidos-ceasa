@@ -2271,6 +2271,23 @@
       .fnSemP p {
         margin: 2px 0 6px;
       }
+      .fnSemP > summary {
+        cursor: pointer;
+        list-style: none;
+      }
+      .fnSemP > summary::-webkit-details-marker {
+        display: none;
+      }
+      .fnSemP .fnVer {
+        color: var(--ac);
+        white-space: nowrap;
+      }
+      .fnSemP[open] .fnVer {
+        display: none;
+      }
+      .fnSemP[open] > summary {
+        margin-bottom: 6px;
+      }
       .fnSemL {
         display: flex;
         align-items: center;
@@ -4035,10 +4052,10 @@
                 placeholder="Qtd"
                 style="max-width: 80px"
               /><select id="cxB" aria-label="Unidade dentro da caixa">
-                <option>bandeja</option>
-                <option>unidade</option>
-                <option>kg</option>
-                <option>saco</option></select
+                <option value="bandeja">Bandeja</option>
+                <option value="unidade">Unidade</option>
+                <option value="kg">kg</option>
+                <option value="saco">Saco</option></select
               ><button id="cxAdd" class="pri">Adicionar</button>
             </div>
           </div>
@@ -5002,6 +5019,11 @@
       const UN_NOME = { unidade: "unidade", caixa: "caixa", bandeja: "bandeja", saco: "saco", molho: "maço", kg: "kg" };
       // nome da unidade na tela (por dentro continua "molho", para não perder dados já salvos)
       const NU = (u) => UN_NOME[u] || u;
+      // nome da unidade para mostrar em seletor: com maiúscula (siglas como "kg" ficam como estão)
+      const NUc = (u) => {
+        const t = NU(u);
+        return /^[a-z]{1,2}$/.test(t) ? t : t.charAt(0).toUpperCase() + t.slice(1);
+      };
 
       // Produtos "combo": para o cliente aparecem como um item só (com preço próprio);
       // para a compra e o estoque viram as partes. Ex.: 1 casadinho = ½ couve-flor + ½ brócolis (bandeja),
@@ -5499,7 +5521,7 @@
                       ? `<button type="button" class="itB${sel.has(x.k) ? " sel" : ""}" data-a="sel" data-k="${esc(x.k)}" data-ic="${esc(icone(x.es))}" aria-pressed="${sel.has(x.k)}" aria-label="Marcar ${esc(x.produto)}">${sel.has(x.k) ? "✓" : icone(x.es)}</button>`
                       : `<span class="itB fz" aria-hidden="true">${icone(x.es)}</span>`
                     : "") +
-                  `<span class="iN"${ent2 ? ` data-a="it" data-k="${esc(x.k)}" role="button" tabindex="0"` : ""}><span class="iTx">${esc(fmt(x.qtd) + " " + AB[x.un] + " " + x.produto)}${x.av ? " ⚠" : ""}` +
+                  `<span class="iN"${ent2 ? ` data-a="it" data-k="${esc(x.k)}" role="button" tabindex="0"` : ""}><span class="iTx">${esc(fmt(x.qtd) + " " + AB[x.un] + " " + cap(x.produto))}${x.av ? " ⚠" : ""}` +
                   (x.obs.size ? ` <span class="mut">(${esc([...x.obs].join(", "))})</span>` : "") +
                   `</span>${situacao(x.es)}</span>` +
                   (x.p !== null
@@ -5546,12 +5568,10 @@
         $("cliFeitos").innerHTML = feitos.map((x) => x.html).join("");
         $("cliFeitosBox").hidden = !feitos.length;
         $("cliFeitosN").textContent = feitos.length;
+        // quantos com preço / entregues já aparece nas barras do topo: aqui fica só o que elas não mostram
         $("cliRes").textContent =
-          (modo === "precos"
-            ? `Com todos os preços: ${nPreco} de ${cl.size}`
-            : `Entregues ${nEnt} de ${cl.size}` + (nCanc ? ` · Não entregues ${nCanc}` : "")) +
-          ` · Total ${brl(Math.round(totalGeral * 100) / 100)}` +
-          (faltamGeral ? ` · ${faltamGeral} sem preço` : "");
+          `Total ${brl(Math.round(totalGeral * 100) / 100)}` +
+          (modo === "precos" ? (faltamGeral ? ` · ${pl(faltamGeral, "item", "itens")} sem preço` : "") : nCanc ? ` · ${pl(nCanc, "não entregue", "não entregues")}` : "");
       }
 
       // ---------- ações nos cartões ----------
@@ -5664,7 +5684,7 @@
         eiK = k;
         const d = dlgItem(),
           u = AB[x.un];
-        $("eiT").textContent = `${fmt(x.qtd)} ${u} ${x.produto}`;
+        $("eiT").textContent = `${fmt(x.qtd)} ${u} ${cap(x.produto)}`;
         $("eiS").textContent =
           (es.e ? `Já entregue ${fmt(es.e)} ${u}` : "Nada entregue ainda") +
           (es.nao ? ` · ${fmt(es.nao)} não vai` : "") +
@@ -7938,7 +7958,10 @@
           `<div><span>Margem</span><b>${pctTxt(d.M)}</b></div></div>`;
         // o que está sem preço, dizendo qual: compra sem preço abre a janela de Preços daquela compra
         if (d.vsp || d.csp) {
-          h += `<div class="fnSemP"><p>Faltam preços, então o lucro real é diferente do mostrado.</p>`;
+          // uma linha só; o detalhe abre ao tocar em "Ver quais"
+          const nC = d.compras.filter((x) => x.sp > 0).length,
+            partes = [d.vsp ? pl(d.vsp, "venda", "vendas") : "", nC ? pl(nC, "compra", "compras") : ""].filter(Boolean).join(" e ");
+          h += `<details class="fnSemP"><summary>Lucro aproximado: ${partes} sem preço. <span class="fnVer">Ver quais</span></summary>`;
           if (d.vsp) h += `<p class="mut">${pl(d.vsp, "item vendido", "itens vendidos")} sem preço de venda (veja em 2 Preço de venda).</p>`;
           for (const c of d.compras.filter((x) => x.sp > 0)) {
             const its = Object.values(c.its || {})
@@ -7948,7 +7971,7 @@
             const existe = typeof COMP !== "undefined" && COMP.some((x) => String(x.id) === String(c.id));
             h += `<div class="fnSemL"><span>Sem preço de compra: <b>${esc(c.f)}</b>${its ? ", " + esc(its) : ""} <small class="mut">${dd(c.t)}</small></span>${existe ? `<button type="button" data-fpc="${esc(c.id)}">Preços</button>` : ""}</div>`;
           }
-          h += `</div>`;
+          h += `</details>`;
         }
         h += finGrafico(finSerie(d, per.grao), per.grao);
         // produtos
@@ -10834,7 +10857,7 @@
                   )
                     .map(
                       (u) =>
-                        `<option value="${u}"${u === v.u ? " selected" : ""}>${NU(u)}</option>`,
+                        `<option value="${u}"${u === v.u ? " selected" : ""}>${NUc(u)}</option>`,
                     )
                     .join(
                       "",
@@ -11254,7 +11277,7 @@
 
       // ---------- aba Medidas ----------
       $("mdU").innerHTML = Object.keys(AB)
-        .map((u) => `<option value="${u}">${NU(u)}</option>`)
+        .map((u) => `<option value="${u}">${NUc(u)}</option>`)
         .join("");
       $("apAdd").onclick = () => {
         const a = $("apA").value.trim().replace(/\s+/g, " ").toLowerCase(),
@@ -12796,10 +12819,10 @@
       }
       function cpdAcompanhar() {
         if (typeof Nuvem !== "undefined" && !Nuvem.usuario) return;
-        if (cpdJuntar()) {
-          if ($("cpD").contains(document.activeElement)) cpdDepois = true;
-          else renderCpd();
-        }
+        // juntar tira itens da lista: com alguém digitando, os campos na tela apontariam para o item errado
+        // (o preço digitado iria para o produto do lado). Então só junta quando ninguém está digitando.
+        if ($("cpD").contains(document.activeElement)) cpdDepois = true;
+        else if (cpdJuntar()) renderCpd();
         const lid = lget(K.lid) || "";
         const ini = disco.get("ceasa-compra-iniciada"); // lid da lista em que tocaram "Iniciar compra"
         if (!ultima || ini == null || ini !== lid) return;
@@ -12835,6 +12858,11 @@
       }
       function cpdPodar() {
         if (typeof Nuvem !== "undefined" && !Nuvem.usuario) return; // ainda carregando: não mexe
+        // com alguém digitando, não tira itens agora (os campos da tela apontariam para o item errado)
+        if ($("cpD").contains(document.activeElement)) {
+          cpdDepois = true;
+          return;
+        }
         const lid = lget(K.lid) || "",
           antes = CPD.length;
         CPD = CPD.filter((x) => {
@@ -12875,7 +12903,7 @@
         $("cpD").innerHTML = CPD.length
           ? CPD.map(
               (x, i) =>
-                `<div class="cpIt"><div class="cpL1"><label class="chk"><input type="checkbox" class="ck" data-i="${i}"${x.sel ? " checked" : ""} aria-label="Marcar ${esc(x.p)} para este fornecedor"></label><span class="cpN">${esc(x.p)}</span>${podePC() ? `<b class="cpSub" data-i="${i}"></b>` : ""}<button class="xx" data-i="${i}" aria-label="Tirar item">✕</button></div>` +
+                `<div class="cpIt"><div class="cpL1"><label class="chk"><input type="checkbox" class="ck" data-i="${i}"${x.sel ? " checked" : ""} aria-label="Marcar ${esc(x.p)} para este fornecedor"></label><span class="cpN">${esc(cap(x.p))}</span>${podePC() ? `<b class="cpSub" data-i="${i}"></b>` : ""}<button class="xx" data-i="${i}" aria-label="Tirar item">✕</button></div>` +
                 `<div class="cpL2${podePC() ? " comP" : ""}"><input class="cq2" data-i="${i}" inputmode="decimal" value="${String(x.q).replace(".", ",")}" aria-label="Quantidade comprada de ${esc(x.p)}"><select class="cu" data-i="${i}" aria-label="Unidade de ${esc(x.p)}">${Object.keys(AB).map((u) => `<option value="${u}"${u === x.u ? " selected" : ""}>${AB[u]}</option>`).join("")}</select>` +
                 (podePC() ? `<span class="cpPr">R$<input class="cpv" data-i="${i}" inputmode="decimal" placeholder="Preço/${AB[x.u]}" value="${esc(x.pv || "")}" aria-label="Preço de ${esc(x.p)} por ${AB[x.u]}"></span>` : "") +
                 `</div>` +
@@ -12962,6 +12990,8 @@
         setTimeout(() => {
           if (cpdDepois && !$("cpD").contains(document.activeElement)) {
             cpdDepois = false;
+            cpdJuntar(); // o que ficou esperando enquanto a pessoa digitava
+            cpdPodar();
             renderCpd();
           }
         }, 0),
