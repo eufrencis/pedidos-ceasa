@@ -167,18 +167,23 @@
         margin: 0 auto;
         padding: 14px 16px 90px;
       }
+      /* resumos do topo: contagem numa linha e o andamento do dia em barras */
       .stats {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        margin-bottom: 14px;
-      }
-      .stats span {
         background: var(--card);
         border: 1px solid var(--line);
-        border-radius: 999px;
-        padding: 5px 14px;
-        font-size: 14px;
+        border-radius: 12px;
+        padding: 10px 14px;
+        margin-bottom: 14px;
+        max-width: 560px;
+      }
+      .stats:empty {
+        display: none;
+      }
+      .stL {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 16px;
+        font-size: 13.5px;
         color: var(--mut);
       }
       .stats b {
@@ -186,27 +191,32 @@
         font-variant-numeric: tabular-nums;
         font-size: 16px;
       }
-      .stats .w {
-        background: var(--warn);
-        border-color: transparent;
+      .stL .w,
+      .stL .w b {
         color: var(--warni);
       }
-      .stats .w b {
-        color: var(--warni);
+      .stB {
+        display: grid;
+        grid-template-columns: 82px 1fr auto;
+        align-items: center;
+        gap: 10px;
+        margin-top: 8px;
+        font-size: 13px;
+        color: var(--mut);
+        font-variant-numeric: tabular-nums;
       }
-      /* celular: resumos em duas colunas alinhadas; se sobrar um, ele ocupa a linha toda */
-      @media (max-width: 640px) {
-        .stats {
-          display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-        .stats span {
-          border-radius: 10px;
-          padding: 6px 12px;
-        }
-        .stats span:last-child:nth-child(odd) {
-          grid-column: 1 / -1;
-        }
+      .stB i {
+        display: block;
+        height: 6px;
+        border-radius: 3px;
+        background: var(--line);
+        overflow: hidden;
+      }
+      .stB em {
+        display: block;
+        height: 100%;
+        border-radius: 3px;
+        background: var(--ac);
       }
       .cols {
         display: grid;
@@ -5355,7 +5365,10 @@
             const s0 = estadoCli(c, ent);
             return s0.feito && s0.algum;
           }).length;
-        return `<span><b>${comPreco}</b>/${conf.length} com preço</span><span><b>${entregues}</b>/${conf.length} entregues</span>`;
+        // andamento do dia em barras (topo do app)
+        const barra = (rot, n) =>
+          `<div class="stB"><span>${rot}</span><i><em style="width:${Math.round((n / conf.length) * 100)}%"></em></i><span>${n}/${conf.length}</span></div>`;
+        return barra("Com preço", comPreco) + barra("Entregues", entregues);
       }
       // lista ficou vazia (de qualquer jeito): zera preços do dia e entregas, como na Nova lista
       function zerarDiaSeTiver() {
@@ -9602,6 +9615,9 @@
         box.addEventListener("click", (e) => {
           const h = e.target.closest(".edH");
           if (h) {
+            // se um campo de outro cliente estava em uso, solta ele antes: com campo em uso a lista não
+            // redesenha, e o cliente antigo continuaria aberto (o "Tirar da lista" pegaria o cliente errado)
+            if (box.contains(document.activeElement) && document.activeElement.blur) document.activeElement.blur();
             ED_ABERTO = ED_ABERTO === h.dataset.ek ? "" : h.dataset.ek;
             ED_MARCA = "";
             renderEd();
@@ -10574,10 +10590,12 @@
         ultimaAv = av;
         pendN = pend;
         $("stats").innerHTML =
-          `<span><b>${cl.size}</b> ${cl.size === 1 ? "cliente" : "clientes"}</span><span><b>${L.rows.length}</b> ${L.rows.length === 1 ? "produto" : "produtos"}</span>` +
-          `<span><b>${fmt(caixas)}</b> ${caixas > 0 && caixas <= 1 ? "caixa" : "caixas"} a comprar</span>` +
-          resumoDia(cl) +
-          (pend ? `<span class="w"><b>${pend}</b> ${pend === 1 ? "pendência" : "pendências"}</span>` : "");
+          // linha de contagem e, embaixo, o andamento do dia em barras
+          `<div class="stL"><span><b>${cl.size}</b> ${cl.size === 1 ? "cliente" : "clientes"}</span><span><b>${L.rows.length}</b> ${L.rows.length === 1 ? "produto" : "produtos"}</span>` +
+          `<span><b>${fmt(caixas)}</b> cx a comprar</span>` +
+          (pend ? `<span class="w"><b>${pend}</b> ${pend === 1 ? "pendência" : "pendências"}</span>` : "") +
+          `</div>` +
+          resumoDia(cl);
         $("bP").textContent = $("bP2").textContent =
           pend + av.length + sug.length || "";
         let h = "";
