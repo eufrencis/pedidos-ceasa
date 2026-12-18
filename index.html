@@ -2762,18 +2762,17 @@
         padding: 6px 12px;
       }
 
-      /* lista fechada: partes Clientes e Compras desta lista */
-      .conSec { border-top: 1px solid var(--line); padding: 4px 0; }
-      .conSec > summary { cursor: pointer; padding: 10px 0; font-weight: 600; list-style: none; }
-      .conSec > summary::-webkit-details-marker { display: none; }
-      .conSec > summary::before { content: "▸ "; color: var(--mut); }
-      .conSec[open] > summary::before { content: "▾ "; }
-      .conSec > summary .mut { font-weight: 400; }
-      /* botões da lista fechada: texto numa linha só; se não couber, o botão desce */
-      details.cd > .bar2 { flex-wrap: wrap; }
+      /* lista fechada: abas Clientes | Compras; total e PDF no topo da aba */
+      .conAbas { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; margin: 10px 0 8px; background: var(--bg); border-radius: 10px; max-width: 520px; }
+      .conAbas button { border: 0; background: transparent; color: var(--mut); padding: 9px 6px; border-radius: 8px; font-size: 15px; white-space: nowrap; }
+      .conAbas button.on { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px var(--line); }
+      .conPan { padding: 0 2px; }
+      .conTopo { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0 10px; }
+      .conTopo > span { min-width: 0; font-size: 14px; }
+      .conTopo button { white-space: nowrap; }
+      /* Reabrir e Apagar: separados no fim */
+      details.cd > .bar2 { flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
       details.cd > .bar2 button { white-space: nowrap; flex: 1 1 auto; }
-      /* Compras desta lista: espaço entre o último fornecedor e o botão do PDF */
-      .conCpsB > .ccPdf { margin-top: 14px; padding-top: 12px; border-top: 0; }
       /* Pedidos da lista atual, por cliente */
       #edCli {
         margin-top: 6px;
@@ -7983,6 +7982,7 @@
           compras,
           prods,
           clientes: Object.values(CL).sort((x, y) => y.v - x.v),
+          clientesG: finGruposCli(Object.values(CL), listas),
           forns: Object.values(FO).sort((x, y) => y.v - x.v),
           baratos,
         };
@@ -8136,9 +8136,9 @@
               .join("");
         // clientes
         h += `<h3 class="sub">Clientes que mais compram</h3>`;
-        const topC = d.clientes.filter((c) => c.v > 0);
+        const topC = (d.clientesG || d.clientes).filter((c) => c.v > 0);
         const linhaC = (c) =>
-          `<button type="button" class="fnL" data-fc="${esc(c.k)}"><span>${esc(c.n)} <small class="mut">${pl(c.nl, "lista")}</small></span><b>${brl(c.v)} ›</b><i style="width:${d.V ? (c.v / d.V) * 100 : 0}%"></i></button>`;
+          `<button type="button" class="fnL" ${c.g ? `data-fg="${esc(c.k)}"` : `data-fc="${esc(c.k)}"`}><span>${esc(c.n)} <small class="mut">${c.g ? pl(c.ms.length, "loja") + " · " : ""}${pl(c.nl, "lista")}</small></span><b>${brl(c.v)} ›</b><i style="width:${d.V ? (c.v / d.V) * 100 : 0}%"></i></button>`;
         h += topC.length
           ? topC.slice(0, 10).map(linhaC).join("") +
             (topC.length > 10 ? `<details class="fnMais"${maisAberto ? " open" : ""}><summary>ver todos (${topC.length})</summary>${topC.slice(10).map(linhaC).join("")}</details>` : "")
@@ -8276,8 +8276,8 @@
           toast("O Financeiro voltou a contar tudo");
           return;
         }
-        const det = e.target.closest("[data-fc],[data-ff],[data-fp]");
-        if (det) finDetAbrir(det.dataset.fc ? ["c", det.dataset.fc] : det.dataset.ff ? ["f", det.dataset.ff] : ["p", det.dataset.fp]);
+        const det = e.target.closest("[data-fc],[data-ff],[data-fp],[data-fg]");
+        if (det) finDetAbrir(finAlvo(det));
       });
       $("finBox").addEventListener("change", (e) => {
         if (e.target.id === "finDesde") {
@@ -8292,6 +8292,34 @@
         finRef = +new Date(y, mo - 1, da);
         renderFin();
       });
+
+      // ---------- clientes do mesmo grupo (ex.: "Jade - REDE 3", "Jade - Loja 2" e "Jade" = grupo Jade) ----------
+      // Só no Financeiro: o nome antes do " - " junta as lojas. Pedido, entrega e romaneio continuam por loja.
+      function finGrupoK(n) {
+        const m = String(n || "").split(/\s+-\s+/);
+        return m.length > 1 ? sem(m[0]).trim() : "";
+      }
+      // lista para "Clientes que mais compram": grupos (2 ou mais lojas) e clientes soltos, por valor
+      function finGruposCli(cls, listas) {
+        const G = {};
+        for (const c of cls) {
+          const g = finGrupoK(c.n);
+          if (g) (G[g] = G[g] || { n: String(c.n).split(/\s+-\s+/)[0].trim(), ms: [] }).ms.push(c);
+        }
+        // cliente com o nome só da base ("Jade") entra no grupo dela
+        for (const c of cls) if (!finGrupoK(c.n) && G[sem(c.n).trim()]) G[sem(c.n).trim()].ms.push(c);
+        const out = [],
+          dentro = new Set();
+        for (const [g, x] of Object.entries(G)) {
+          if (x.ms.length < 2) continue; // uma loja só: fica como cliente normal
+          for (const c of x.ms) dentro.add(c.k);
+          const ks = x.ms.map((c) => c.k),
+            nl = listas.filter((l) => l.cli && ks.some((k) => l.cli[k] && l.cli[k].v > 0)).length;
+          out.push({ g: 1, k: g, n: cap(x.n), v: rr(x.ms.reduce((t, c) => t + c.v, 0)), nl, ms: x.ms.slice().sort((a, b) => b.v - a.v) });
+        }
+        for (const c of cls) if (!dentro.has(c.k)) out.push(c);
+        return out.sort((a, b) => b.v - a.v);
+      }
 
       // ---------- detalhes: cliente, fornecedor e produto (janela por cima) ----------
       let finPilha = [], // [["c"|"f"|"p", chave], ...] — "‹ Voltar" volta para o anterior
@@ -8310,13 +8338,17 @@
         };
         dl.addEventListener("close", () => (finPilha = []));
         dl.addEventListener("click", (e) => {
-          const b = e.target.closest("#finDet [data-fc],#finDet [data-ff],#finDet [data-fp]");
+          const b = e.target.closest("#finDet [data-fc],#finDet [data-ff],#finDet [data-fp],#finDet [data-fg]");
           if (!b) return;
-          finPilha.push(b.dataset.fc ? ["c", b.dataset.fc] : b.dataset.ff ? ["f", b.dataset.ff] : ["p", b.dataset.fp]);
+          finPilha.push(finAlvo(b));
           finDetDesenhar();
           $("finDet").scrollIntoView({ block: "start" });
         });
         return dl;
+      }
+      // botão -> ["c" cliente | "g" grupo de clientes | "f" fornecedor | "p" produto, chave]
+      function finAlvo(b) {
+        return b.dataset.fc ? ["c", b.dataset.fc] : b.dataset.fg ? ["g", b.dataset.fg] : b.dataset.ff ? ["f", b.dataset.ff] : ["p", b.dataset.fp];
       }
       function finDetAbrir(alvo) {
         const dl = finDetDlg();
@@ -8348,7 +8380,34 @@
         const { d, per } = finDetCtx,
           [tipo, k] = alvo;
         let h = "";
-        if (tipo === "c") {
+        if (tipo === "g") {
+          // ---- grupo de clientes (mesmo nome antes do " - ") ----
+          const G = (d.clientesG || []).find((x) => x.g && x.k === k);
+          if (!G) {
+            h = '<p class="mut">Nenhuma venda desse grupo no período.</p>';
+          } else {
+            const ks = G.ms.map((c) => c.k),
+              L = d.listas.filter((l) => l.cli && ks.some((ck) => l.cli[ck] && l.cli[ck].v > 0));
+            h += `<h2>${esc(G.n)}</h2><p class="mut fnDp">${pl(G.ms.length, "loja")} · ${esc(per.rot)}</p>`;
+            h += kpi([
+              ["Comprou", brl(G.v)],
+              ["Listas", String(G.nl)],
+              ["Média por lista", G.nl ? brl(G.v / G.nl) : "—"],
+            ]);
+            h += `<h3 class="sub">Lojas</h3>`;
+            h += G.ms
+              .map(
+                (c) =>
+                  `<button type="button" class="fnL" data-fc="${esc(c.k)}"><span>${esc(c.n)} <small class="mut">${pl(c.nl, "lista")}</small></span><b>${brl(c.v)} ›</b><i style="width:${G.v ? (c.v / G.v) * 100 : 0}%"></i></button>`,
+              )
+              .join("");
+            h += `<h3 class="sub">Por lista</h3>`;
+            h += L.slice()
+              .reverse()
+              .map((l) => `<div class="fnLi"><span>${dd(l.t)} · ${esc(l.nome || "")}</span><b>${brl(rr(ks.reduce((t, ck) => t + ((l.cli[ck] && l.cli[ck].v) || 0), 0)))}</b></div>`)
+              .join("");
+          }
+        } else if (tipo === "c") {
           // ---- cliente ----
           const L = d.listas.filter((l) => l.cli && l.cli[k] && (l.cli[k].v > 0 || l.cli[k].f)),
             nome = L.length ? L[L.length - 1].cli[k].n : k,
@@ -9587,11 +9646,15 @@
         }
         return [...por.values()].sort((a, b) => b.tot - a.tot);
       }
-      function consComprasHtml(c) {
-        const fs = consFornecedores(consCompras(c));
+      // aba Compras: no topo o total comprado e o PDF; embaixo um fornecedor por linha (abre os itens)
+      function consComprasHtml(c, fs = consFornecedores(consCompras(c))) {
         if (!fs.length) return '<p class="mut">Nenhuma compra encontrada para esta lista.</p>';
-        const un = (u) => AB[u] || u;
+        const un = (u) => AB[u] || u,
+          tot = Math.round(fs.reduce((t, g) => t + g.tot, 0) * 100) / 100,
+          parcial = fs.some((g) => g.semP);
         return (
+          `<div class="conTopo"><span><span class="mut">Comprado</span> <b>${brl(tot)}</b>${parcial ? ' <span class="mut">(parcial)</span>' : ""}</span><button data-a="cpdf" data-id="${c.id}">PDF com preços</button></div>` +
+          `<div class="ccGrade">` +
           fs
             .map((g) => {
               const so = g.semP === g.its.length,
@@ -9608,8 +9671,28 @@
                 `</details>`
               );
             })
-            .join("") + `<div class="ccPdf"><button data-a="cpdf" data-id="${c.id}">PDF com preços</button></div>`
+            .join("") +
+          `</div>`
         );
+      }
+      // preenche a aba Compras e põe o número de fornecedores no nome da aba
+      function consComprasPreencher(cd, c) {
+        const box = cd && cd.querySelector(".conCpsB");
+        if (!box || !c || !consVerCompras()) return;
+        const fs = consFornecedores(consCompras(c));
+        box.innerHTML = consComprasHtml(c, fs);
+        const ab = cd.querySelector('.conAbas button[data-aba="cmp"]');
+        if (ab) ab.textContent = fs.length ? `Compras (${fs.length})` : "Compras";
+      }
+      // troca de aba dentro da lista fechada
+      function consAba(cd, aba) {
+        if (!cd) return;
+        for (const b of cd.querySelectorAll(".conAbas button")) b.classList.toggle("on", b.dataset.aba === aba);
+        for (const p of cd.querySelectorAll(".conPan")) p.hidden = p.dataset.pan !== aba;
+      }
+      // total vendido da lista (o mesmo do resumo)
+      function consTotal(c) {
+        return Math.round(consClientesDe(c).reduce((s2, x) => s2 + x.conta.total, 0) * 100) / 100;
       }
       function consComprasPdf(c) {
         const cps = consCompras(c);
@@ -9683,8 +9766,7 @@
             box.innerHTML = consClientesHtml(c);
             box.dataset.ok = "1";
             cd.open = true;
-            const sec = box.closest("details.conSec"); // a parte Clientes começa fechada: reabre onde estava
-            if (sec) sec.open = true;
+            consAba(cd, "cli"); // volta para a aba Clientes, onde estava
             const cli = box.querySelectorAll("details.ccD")[+i];
             if (cli) cli.open = true;
           }
@@ -12306,10 +12388,13 @@
                   });
                 return (
                   `<details class="cd" data-id="${c.id}"><summary><b>${esc(c.nome)}</b><span class="mut"> · ${dt} · ${consResumo(c)}${fl ? " · faltou " + fl : ""}</span></summary>` +
-                  // duas partes que abrem e fecham, as duas começam fechadas: clientes e compras (só quem vê preço de compra)
-                  `<details class="conSec"><summary>Clientes (${consClientesDe(c).length})</summary><div class="conClis"></div></details>` +
-                  (consVerCompras() ? `<details class="conSec conCps" data-cid="${c.id}"><summary>Compras desta lista</summary><div class="conCpsB"></div></details>` : "") +
-                  `<div class="bar2">${consVerP() ? '<button data-a="rom">Romaneio (PDF)</button>' : ""}${podeP("reabrir") && podeP("pedidos") ? '<button data-a="reab">Reabrir</button>' : ""}${podeP("apagarConsolidado") ? '<button data-a="del">Apagar</button>' : ""}</div></details>`
+                  // abas Clientes | Compras (a de compras só para quem vê preço de compra); o PDF de cada aba fica no topo dela
+                  (consVerCompras()
+                    ? `<div class="conAbas"><button type="button" data-a="aba" data-aba="cli" class="on">Clientes (${consClientesDe(c).length})</button><button type="button" data-a="aba" data-aba="cmp">Compras</button></div>`
+                    : "") +
+                  `<div class="conPan" data-pan="cli">${consVerP() ? `<div class="conTopo"><span><span class="mut">Vendido</span> <b>${brl(consTotal(c))}</b></span><button data-a="rom">Romaneio (PDF)</button></div>` : ""}<div class="conClis"></div></div>` +
+                  (consVerCompras() ? `<div class="conPan" data-pan="cmp" hidden><div class="conCpsB"></div></div>` : "") +
+                  `<div class="bar2">${podeP("reabrir") && podeP("pedidos") ? '<button data-a="reab">Reabrir</button>' : ""}${podeP("apagarConsolidado") ? '<button data-a="del">Apagar</button>' : ""}</div></details>`
                 );
               })
               .join("") + mais("con", lista.length)
@@ -12319,12 +12404,6 @@
         "toggle",
         (e) => {
           const d = e.target;
-          if (d.matches && d.matches("details.conCps") && d.open) {
-            const c = CONS.find((x) => x.id === +d.dataset.cid),
-              box = d.querySelector(".conCpsB");
-            if (c && box && consVerCompras()) box.innerHTML = consComprasHtml(c);
-            return;
-          }
           if (!d.matches || !d.matches("details.cd") || !d.open) return;
           const box = d.querySelector(".conClis"),
             c = CONS.find((x) => x.id === +d.dataset.id);
@@ -12332,12 +12411,17 @@
             box.innerHTML = consClientesHtml(c);
             box.dataset.ok = "1";
           }
+          consComprasPreencher(d, c);
         },
         true,
       );
       $("conL").onclick = (e) => {
         const b = e.target.closest("button[data-a]");
         if (!b) return;
+        if (b.dataset.a === "aba") {
+          consAba(b.closest("details.cd"), b.dataset.aba);
+          return;
+        }
         if (b.dataset.a === "cpdf") {
           const c = CONS.find((x) => x.id === +b.dataset.id);
           if (c && consVerCompras()) consComprasPdf(c);
