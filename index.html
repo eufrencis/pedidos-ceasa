@@ -194,6 +194,17 @@
         font-size: 13.5px;
         color: var(--mut);
       }
+      /* clientes, produtos e caixas sempre numa linha: em tela estreita a letra diminui em vez de quebrar */
+      .stN {
+        display: flex;
+        flex-wrap: nowrap;
+        white-space: nowrap;
+        gap: 14px;
+        font-size: min(13.5px, 3.5vw);
+      }
+      .stats .stN b {
+        font-size: min(16px, 4.2vw);
+      }
       .stats b {
         color: var(--ink);
         font-variant-numeric: tabular-nums;
@@ -205,7 +216,7 @@
       }
       .stB {
         display: grid;
-        grid-template-columns: 82px 1fr auto;
+        grid-template-columns: 108px 1fr auto;
         align-items: center;
         gap: 10px;
         margin-top: 8px;
@@ -231,7 +242,9 @@
         .stats {
           max-width: none;
           display: grid;
-          grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+          grid-template-columns: auto;
+          grid-auto-flow: column;
+          grid-auto-columns: minmax(0, 1fr);
           align-items: center;
           column-gap: 28px;
           padding: 12px 18px;
@@ -5413,9 +5426,18 @@
             return s0.feito && s0.algum;
           }).length;
         // andamento do dia em barras (topo do app)
-        const barra = (rot, n) =>
-          `<div class="stB"><span>${rot}</span><i><em style="width:${Math.round((n / conf.length) * 100)}%"></em></i><span>${n}/${conf.length}</span></div>`;
-        return barra("Com preço", comPreco) + barra("Entregues", entregues);
+        const barra = (rot, n, tot = conf.length) =>
+          `<div class="stB"><span>${rot}</span><i><em style="width:${Math.round((n / tot) * 100)}%"></em></i><span>${n}/${tot}</span></div>`;
+        // compras desta lista com todos os preços de compra (só para quem pode ver preço de compra)
+        let compra = "";
+        if (podePCv()) {
+          const cs = COMP.filter((c) => compraDaLista(c) && c.its && c.its.length);
+          if (cs.length) {
+            const ok = cs.filter((c) => pcTotal(c).f === 0).length;
+            compra = barra("Preço de compra", ok, cs.length);
+          }
+        }
+        return barra("Preço de venda", comPreco) + compra + barra("Entregues", entregues);
       }
       // lista ficou vazia (de qualquer jeito): zera preços do dia e entregas, como na Nova lista
       function zerarDiaSeTiver() {
@@ -10639,8 +10661,8 @@
         pendN = pend;
         $("stats").innerHTML =
           // linha de contagem e, embaixo, o andamento do dia em barras
-          `<div class="stL"><span><b>${cl.size}</b> ${cl.size === 1 ? "cliente" : "clientes"}</span><span><b>${L.rows.length}</b> ${L.rows.length === 1 ? "produto" : "produtos"}</span>` +
-          `<span><b>${fmt(caixas)}</b> cx a comprar</span>` +
+          `<div class="stL"><span class="stN"><span><b>${cl.size}</b> ${cl.size === 1 ? "cliente" : "clientes"}</span><span><b>${L.rows.length}</b> ${L.rows.length === 1 ? "produto" : "produtos"}</span>` +
+          `<span><b>${fmt(caixas)}</b> cx a comprar</span></span>` +
           (pend ? `<span class="w"><b>${pend}</b> ${pend === 1 ? "pendência" : "pendências"}</span>` : "") +
           `</div>` +
           resumoDia(cl);
