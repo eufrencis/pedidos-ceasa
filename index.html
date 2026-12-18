@@ -5994,6 +5994,21 @@
           toast("Nenhum cliente na lista");
           return;
         }
+        const lista = ordemCli(new Map([...cl].filter(([, c]) => confirmado(c.nome))));
+        if (!lista.length) {
+          toast("Nenhum cliente confirmado na lista");
+          return;
+        }
+        romaneioPdf(
+          lista.map((c) => ({ c, conta: contaCli(c) })),
+          `${nomeVisivel()} · ${lista.length} clientes · ${new Date().toLocaleDateString("pt-BR")}`,
+          false,
+        );
+      }
+      // Monta o romaneio (lista aberta ou fechada). contas = [{c, conta}].
+      //   fechada = true: lista já fechada (Consolidados): sai o que o cliente levou de fato;
+      //   item que "não foi" fica de fora e entrega parcial mostra quanto foi pedido.
+      function romaneioPdf(contas, sub, fechada) {
         const M = 42;
         const cols = [
           { h: "Sep.", x: M, caixa: 1 },
@@ -6002,44 +6017,41 @@
           { h: "Preço", x: 450, r: 1 },
           { h: "Subtotal", x: 553, r: 1, b: 1 },
         ];
-        const lista = ordemCli(new Map([...cl].filter(([, c]) => confirmado(c.nome)))),
-          contas = lista.map((c) => ({ c, conta: contaCli(c) }));
-        if (!lista.length) {
-          toast("Nenhum cliente confirmado na lista");
-          return;
-        }
         const rows = [];
         // uma página por cliente (sem página de resumo)
         for (const { c, conta } of contas) {
+          const linhas = fechada ? conta.linhas.filter((x) => x.qc > 0) : conta.linhas;
+          if (fechada && !linhas.length) continue; // cliente que não levou nada
           rows.push({ quebra: 1 }); // na primeira, não faz nada (página ainda vazia)
           rows.push({
             h: c.nome,
-            s: txtEntrega(conta.e) || "Entrega: a definir",
+            s: txtEntrega(conta.e) || (fechada ? "" : "Entrega: a definir"),
             r: "Total " + brl(conta.total) + (conta.faltam ? " (parcial)" : ""),
             rk: conta.faltam ? 2 : 1,
           });
-          for (const x of conta.linhas)
+          for (const x of linhas) {
+            const q = fechada ? x.qc : x.qtd;
             rows.push({
               c: [
                 "",
-                fmt(x.qtd) + " " + AB[x.un],
-                x.produto + (x.so ? " (preço só neste pedido)" : ""),
+                fmt(q) + " " + AB[x.un],
+                x.produto + (x.so ? " (preço só neste pedido)" : "") + (fechada && x.qc < x.qtd ? ` (pedido ${fmt(x.qtd)})` : ""),
                 x.p === null ? "a definir" : brl(x.p) + " / " + AB[x.un],
                 x.sub === null ? "-" : brl(x.sub),
               ],
               cx: 1,
               k: x.p === null ? 2 : 0,
             });
+          }
           for (const o of c.obs) rows.push({ c: ["", "", "Obs.: " + o, "", ""], g: 1 });
         }
-        mkPdf(
-          "Romaneio de entrega",
-          `${nomeVisivel()} · ${lista.length} clientes · ${new Date().toLocaleDateString("pt-BR")}`,
-          cols,
-          rows,
-          "romaneio",
-          { rodape: "Documento sem valor fiscal · gerado por " + ((window.quemEsta && quemEsta()) || "") },
-        );
+        if (!rows.length) {
+          toast("Nenhum cliente com itens nesta lista");
+          return;
+        }
+        mkPdf("Romaneio de entrega", sub, cols, rows, "romaneio", {
+          rodape: "Documento sem valor fiscal · gerado por " + ((window.quemEsta && quemEsta()) || ""),
+        });
       }
 
       // dúvidas na etapa 2: são uma cópia das da etapa 3; o clique é repassado para lá (mesma lógica)
@@ -9481,6 +9493,15 @@
           x = c && consClientesDe(c)[+i];
         if (x) pdfCliente(x.c, x.conta, "lista de " + consDia(c));
       }
+      // Romaneio de uma lista já fechada: o mesmo PDF da lista aberta, com o que cada cliente levou
+      function consRomaneio(c) {
+        const cs = consClientesDe(c);
+        if (!cs.length) {
+          toast("Nenhum cliente nesta lista");
+          return;
+        }
+        romaneioPdf(cs, `${c.nome || "Lista de " + consDia(c)} · ${cs.length} clientes`, true);
+      }
       // Pôr (ou mudar) o preço de venda de um item numa lista já fechada.
       // O preço fica guardado no próprio consolidado (c.pdia): o total do cliente, o PDF e o Financeiro
       // passam a contar com ele. Estoque e entregas não mudam.
@@ -12141,7 +12162,7 @@
                 return (
                   `<details class="cd" data-id="${c.id}"><summary><b>${esc(c.nome)}</b><span class="mut"> · ${dt} · ${consResumo(c)}${fl ? " · faltou " + fl : ""}</span></summary>` +
                   `<div class="conClis"></div>` +
-                  `<div class="bar2">${podeP("reabrir") && podeP("pedidos") ? '<button data-a="reab">Reabrir</button>' : ""}${podeP("apagarConsolidado") ? '<button data-a="del">Apagar</button>' : ""}</div></details>`
+                  `<div class="bar2">${consVerP() ? '<button data-a="rom">Romaneio (PDF)</button>' : ""}${podeP("reabrir") && podeP("pedidos") ? '<button data-a="reab">Reabrir</button>' : ""}${podeP("apagarConsolidado") ? '<button data-a="del">Apagar</button>' : ""}</div></details>`
                 );
               })
               .join("") + mais("con", lista.length)
@@ -12174,7 +12195,10 @@
         }
         const c = CONS.find((x) => x.id === +b.closest("details").dataset.id);
         if (!c) return;
-        if (b.dataset.a === "reab") reabrir(c);
+        if (b.dataset.a === "rom") {
+          if (consVerP()) consRomaneio(c);
+        }
+        else if (b.dataset.a === "reab") reabrir(c);
         else if (b.dataset.a === "cp") {
           const t =
             c.nome +
