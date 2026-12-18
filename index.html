@@ -2761,6 +2761,17 @@
       .cfDvB button {
         padding: 6px 12px;
       }
+
+      /* lista fechada: partes Clientes e Compras desta lista */
+      .conSec { border-top: 1px solid var(--line); padding: 4px 0; }
+      .conSec > summary { cursor: pointer; padding: 10px 0; font-weight: 600; list-style: none; }
+      .conSec > summary::-webkit-details-marker { display: none; }
+      .conSec > summary::before { content: "▸ "; color: var(--mut); }
+      .conSec[open] > summary::before { content: "▾ "; }
+      .conSec > summary .mut { font-weight: 400; }
+      /* botões da lista fechada: texto numa linha só; se não couber, o botão desce */
+      details.cd > .bar2 { flex-wrap: wrap; }
+      details.cd > .bar2 button { white-space: nowrap; flex: 1 1 auto; }
       /* Pedidos da lista atual, por cliente */
       #edCli {
         margin-top: 6px;
@@ -3040,6 +3051,11 @@
       .mdB.mdCol { flex-direction: column; align-items: stretch; }
       @media (max-width: 380px) { .mdOp { grid-template-columns: 1fr; } }
       #histDlg > p.mut { padding: 12px 14px 16px; margin: 0; }
+
+      /* Conferidas: os dois PDFs lado a lado, do mesmo tamanho */
+      .cfPdfs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 8px; }
+      .cfPdfs button:only-child { grid-column: 1 / -1; }
+      .cfPdfs button { white-space: nowrap; padding-left: 6px; padding-right: 6px; font-size: min(15px, 3.8vw); }
 </style>
   </head>
   <body>
@@ -7541,6 +7557,11 @@
           return d;
         }
       };
+      // Compra com preço R$ 0,00 = brinde (o fornecedor deu: sobra de caixa, completar pedido).
+      //   No total comprado e no lucro entra como custo zero (é a verdade); na comparação de preço
+      //   entre fornecedores não entra (não é o preço dele). Sem preço (vazio) continua em qs.
+      const finPagoQ = (o) => (o && o.v > 0 ? o.q : 0);
+      const finBrindeQ = (o) => (o && o.q > 0 && !(o.v > 0) ? o.q : 0);
       // plural sem "(s)": pl(2, "compra") -> "2 compras"; pl(1, "item", "itens") -> "1 item"
       const pl = (n, um, varios) => n + " " + (n === 1 ? um : varios || um + "s");
       // "Contar a partir de": dia em que o Financeiro começa a contar (o que é de antes não entra nas contas)
@@ -7929,17 +7950,18 @@
           f.v = rr(f.v + c.tot);
           f.nc++;
           for (const [pk, o] of Object.entries(c.its || {})) {
-            const it = f.its[pk] || (f.its[pk] = { n: o.n, u: o.u, q: 0, v: 0 });
+            const it = f.its[pk] || (f.its[pk] = { n: o.n, u: o.u, q: 0, v: 0, pq: 0 });
             it.q = rr(it.q + o.q);
             it.v = rr(it.v + o.v);
+            it.pq = rr(it.pq + finPagoQ(o)); // só o que foi pago (brinde fora)
           }
         }
         // mesmo produto comprado de 2+ fornecedores: quem saiu mais barato
         const BAR = {};
         for (const f of Object.values(FO))
           for (const [pk, it] of Object.entries(f.its)) {
-            if (!it.q) continue;
-            (BAR[pk] = BAR[pk] || { k: pk, n: it.n, u: it.u, l: [] }).l.push({ f: f.n, pm: it.v / it.q, q: it.q });
+            if (!it.pq) continue; // só brinde desse produto: não é preço do fornecedor
+            (BAR[pk] = BAR[pk] || { k: pk, n: it.n, u: it.u, l: [] }).l.push({ f: f.n, pm: it.v / it.pq, q: it.pq });
           }
         const baratos = Object.values(BAR)
           .filter((b) => b.l.length > 1)
@@ -8375,9 +8397,10 @@
             IT = {};
           for (const c of CP)
             for (const [pk, o] of Object.entries(c.its || {})) {
-              const x = IT[pk] || (IT[pk] = { k: pk, n: o.n, u: o.u, q: 0, v: 0, qs: 0, min: Infinity, max: 0 });
+              const x = IT[pk] || (IT[pk] = { k: pk, n: o.n, u: o.u, q: 0, v: 0, qs: 0, qb: 0, min: Infinity, max: 0 });
               if (!(o.v > 0)) {
-                x.qs = rr(x.qs + o.q + (o.qs || 0)); // lançado sem preço: não entra na média
+                x.qb = rr(x.qb + finBrindeQ(o)); // R$ 0,00: brinde, não entra na média
+                x.qs = rr(x.qs + (o.qs || 0)); // lançado sem preço
                 continue;
               }
               x.q = rr(x.q + o.q);
@@ -8393,7 +8416,7 @@
           const outros = (pk) => {
             let q = 0,
               v = 0;
-            for (const c of d.compras) if (fornK(c.f) !== k && c.its && c.its[pk] && c.its[pk].v > 0) (q += c.its[pk].q), (v += c.its[pk].v); // só compras com preço
+            for (const c of d.compras) if (fornK(c.f) !== k && c.its && c.its[pk] && c.its[pk].v > 0) (q += finPagoQ(c.its[pk])), (v += c.its[pk].v); // só compras pagas (sem brinde)
             return q ? v / q : null;
           };
           h += `<h2>${esc(nome)}</h2><p class="mut fnDp">Fornecedor · ${esc(per.rot)}</p>`;
@@ -8404,24 +8427,27 @@
           ]);
           h += `<h3 class="sub">Produtos</h3>`;
           const its = Object.values(IT)
-            .filter((x) => x.q || x.qs)
+            .filter((x) => x.q || x.qs || x.qb)
             .sort((a2, b2) => b2.v - a2.v);
           h += its.length
             ? its
                 .map((x) => {
-                  const semP = x.qs ? `${fmt(x.qs)} ${un(x.u)} sem preço` : "";
-                  if (!x.q)
-                    // só compra sem preço: não tem média nem comparação
+                  const semP = x.qs ? `${fmt(x.qs)} ${un(x.u)} sem preço` : "",
+                    brinde = x.qb ? `${fmt(x.qb)} ${un(x.u)} de brinde` : "";
+                  if (!x.q) {
+                    // só brinde e/ou sem preço: não tem média nem comparação
+                    const tq = rr(x.qs + x.qb);
                     return (
-                      `<button type="button" class="fnP" data-fp="${esc(x.k)}"><div class="fnPn"><b>${esc(cap(x.n))}</b><span class="mut">${fmt(x.qs)} ${un(x.u)} · sem preço ›</span></div>` +
-                      `<div class="fnPv"><span class="neg">a compra foi lançada sem preço</span></div></button>`
+                      `<button type="button" class="fnP" data-fp="${esc(x.k)}"><div class="fnPn"><b>${esc(cap(x.n))}</b><span class="mut">${fmt(tq)} ${un(x.u)} · ${x.qs ? "sem preço" : "brinde"} ›</span></div>` +
+                      `<div class="fnPv">${x.qs ? `<span class="neg">a compra foi lançada sem preço${brinde ? ` · ${brinde}` : ""}</span>` : `<span>veio de brinde, sem custo</span>`}</div></button>`
                     );
+                  }
                   const pm = x.v / x.q,
                     o = outros(x.k),
                     cmp = o === null ? "" : pm <= o + 0.005 ? `<span class="pos">mais barato que os outros (${brl(o)})</span>` : `<span class="neg">mais caro que os outros (${brl(o)})</span>`;
                   return (
                     `<button type="button" class="fnP" data-fp="${esc(x.k)}"><div class="fnPn"><b>${esc(cap(x.n))}</b><span class="mut">${fmt(x.q)} ${un(x.u)} · ${brl(x.v)} ›</span></div>` +
-                    `<div class="fnPv"><span>média ${brl(pm)}/${un(x.u)}${x.max > x.min + 0.005 ? ` · de ${brl(x.min)} a ${brl(x.max)}` : ""}${semP ? ` · mais ${semP}` : ""}</span></div>` +
+                    `<div class="fnPv"><span>média ${brl(pm)}/${un(x.u)}${x.max > x.min + 0.005 ? ` · de ${brl(x.min)} a ${brl(x.max)}` : ""}${brinde ? ` · mais ${brinde}` : ""}${semP ? ` · mais ${semP}` : ""}</span></div>` +
                     (cmp ? `<div class="fnCmp">${cmp}</div>` : "") +
                     `</button>`
                   );
@@ -8465,8 +8491,9 @@
             cq += o.q;
             cv += o.v;
             const fk = fornK(c.f),
-              x = FO[fk] || (FO[fk] = { k: fk, n: c.f, q: 0, v: 0 });
-            x.q = rr(x.q + o.q);
+              x = FO[fk] || (FO[fk] = { k: fk, n: c.f, q: 0, v: 0, qb: 0 });
+            x.q = rr(x.q + finPagoQ(o)); // pago
+            x.qb = rr(x.qb + finBrindeQ(o)); // brinde: fora do preço
             x.v = rr(x.v + o.v);
           }
           const pv = vq ? vv / vq : null,
@@ -8480,13 +8507,17 @@
             ["Margem por " + u, mu === null ? "—" : `<span class="${mu < 0 ? "neg" : "pos"}">${sinal(mu)}</span>`, mu === null ? "" : pctTxt(pv ? mu / pv : null)],
           ]);
           h += `<h3 class="sub">De quem comprou</h3>`;
-          const fs = Object.values(FO).sort((a2, b2) => a2.v / a2.q - b2.v / b2.q);
+          // pagos por preço (o mais barato em verde); quem só deu brinde vai para o fim
+          const fs = Object.values(FO).sort((a2, b2) => (!a2.q - !b2.q) || (a2.q && b2.q ? a2.v / a2.q - b2.v / b2.q : 0)),
+            nPagos = fs.filter((x) => x.q).length;
           h += fs.length
             ? fs
-                .map(
-                  (x, i) =>
-                    `<button type="button" class="fnL" data-ff="${esc(x.k)}"><span>${esc(x.n)} <small class="mut">${fmt(x.q)} ${u}</small></span><b class="${i === 0 && fs.length > 1 ? "pos" : ""}">${brl(x.v / x.q)}/${u} ›</b></button>`,
-                )
+                .map((x, i) => {
+                  const bq = x.qb ? `${x.q ? " · " : ""}${fmt(x.qb)} ${u} de brinde` : "";
+                  return x.q
+                    ? `<button type="button" class="fnL" data-ff="${esc(x.k)}"><span>${esc(x.n)} <small class="mut">${fmt(x.q)} ${u}${bq}</small></span><b class="${i === 0 && nPagos > 1 ? "pos" : ""}">${brl(x.v / x.q)}/${u} ›</b></button>`
+                    : `<button type="button" class="fnL" data-ff="${esc(x.k)}"><span>${esc(x.n)} <small class="mut">${bq}</small></span><b>Brinde ›</b></button>`;
+                })
                 .join("")
             : '<p class="mut">Sem compra com preço no período.</p>';
           h += `<h3 class="sub">Quem mais compra</h3>`;
@@ -9505,6 +9536,83 @@
           (fl.length ? `<p class="mut conFalt">Faltou: ${fl.map((r) => `${esc(r.n)} ${fmt(r.falt)} ${AB[r.u]}`).join(", ")}</p>` : "") +
           (cs.length ? `<div class="ccGrade">${cs.map((x, i) => consLinhaCli(c, i, x, false)).join("")}</div>` : '<p class="mut">Nenhum cliente nesta lista.</p>')
         );
+      }
+      // ---------- Compras de uma lista fechada (por fornecedor) ----------
+      // Quem pode ver preço de compra (o Financeiro já é só de vocês dois).
+      const consVerCompras = () => podePCv() || podeFin();
+      // Compras daquela lista: as que ainda estão no app (últimas 80, com o preço de cada item) e,
+      // as mais antigas, pelo resumo do Financeiro (guardado por até 400 dias).
+      // Mesma lista = mesmo dia da lista; lista antiga sem dia: compras entre o fechamento anterior e este.
+      function consCompras(c) {
+        const i = CONS.indexOf(c),
+          antes = i >= 0 && CONS[i + 1] ? CONS[i + 1].t || CONS[i + 1].id : 0,
+          ate = c.t || c.id,
+          dia = c.dl ? diaT(c.dl) : null,
+          out = new Map();
+        const daLista = (lid, dl, h) =>
+          lid !== undefined && lid !== "" && c.lid ? lid === c.lid : dia !== null && dl ? diaT(dl) === dia : h > antes && h <= ate;
+        for (const x of COMP) if (x.st !== "ag" && daLista(x.lid, x.dl, x.t || x.id)) out.set(String(x.id), compraComPrecos(x));
+        if (podeFin())
+          for (const [id, x] of Object.entries(finLer().compras || {})) {
+            if (out.has(String(id))) continue;
+            const ok = dia !== null ? x.t === dia : (x.h || x.t) > antes && (x.h || x.t) <= ate;
+            if (!ok) continue;
+            const its = [];
+            for (const o of Object.values(x.its || {})) {
+              if (o.q > 0) its.push({ n: o.n, u: o.u, q: o.q, v: Math.round((o.v / o.q) * 100) / 100 });
+              if (o.qs > 0) its.push({ n: o.n, u: o.u, q: o.qs, v: null });
+            }
+            out.set(String(id), { f: x.f, h: x.h || x.t, its });
+          }
+        return [...out.values()].sort((a, b) => a.h - b.h);
+      }
+      // por fornecedor: {f, n compras, its, tot, semP, brinde}
+      function consFornecedores(cps) {
+        const por = new Map();
+        for (const c of cps) {
+          const k = sem(c.f || "");
+          if (!por.has(k)) por.set(k, { f: c.f, n: 0, its: [], tot: 0, semP: 0, brinde: 0 });
+          const g = por.get(k);
+          g.n++;
+          for (const x of c.its) {
+            g.its.push(x);
+            if (x.v === null) g.semP++;
+            else {
+              if (x.v === 0) g.brinde++;
+              g.tot = Math.round((g.tot + x.q * x.v) * 100) / 100;
+            }
+          }
+        }
+        return [...por.values()].sort((a, b) => b.tot - a.tot);
+      }
+      function consComprasHtml(c) {
+        const fs = consFornecedores(consCompras(c));
+        if (!fs.length) return '<p class="mut">Nenhuma compra encontrada para esta lista.</p>';
+        const un = (u) => AB[u] || u;
+        return (
+          fs
+            .map((g) => {
+              const so = g.semP === g.its.length,
+                info = [g.n > 1 ? pl(g.n, "compra") : "", g.brinde ? pl(g.brinde, "brinde") : "", g.semP && !so ? `${g.semP} sem preço` : ""].filter(Boolean).join(" · ");
+              return (
+                `<details class="conCli ccD"><summary><span class="ccN"><b>${esc(cap(g.f || "A informar"))}</b>${info ? `<span class="mut">${info}</span>` : ""}</span>` +
+                `<span class="ccT">${so ? '<span class="semP">Sem preço</span>' : `<b>${brl(g.tot)}</b>`}</span></summary>` +
+                g.its
+                  .map(
+                    (x) =>
+                      `<div class="ccIt"><span>${fmt(x.q)} ${un(x.u)} ${esc(x.n)}</span><span>${x.v === null ? '<small class="semP">sem preço</small>' : x.v === 0 ? '<small class="mut">brinde</small>' : brl(Math.round(x.q * x.v * 100) / 100)}</span></div>`,
+                  )
+                  .join("") +
+                `</details>`
+              );
+            })
+            .join("") + `<div class="ccPdf"><button data-a="cpdf" data-id="${c.id}">PDF com preços</button></div>`
+        );
+      }
+      function consComprasPdf(c) {
+        const cps = consCompras(c);
+        if (!cps.length) return void toast("Nenhuma compra encontrada para esta lista");
+        pdfComprasPrecos(cps, "Compras com preços", c.nome || "Lista de " + consDia(c), "compras-com-precos");
       }
       // resumo na linha da lista fechada: quantos clientes e o total vendido
       function consResumo(c) {
@@ -12194,7 +12302,9 @@
                   });
                 return (
                   `<details class="cd" data-id="${c.id}"><summary><b>${esc(c.nome)}</b><span class="mut"> · ${dt} · ${consResumo(c)}${fl ? " · faltou " + fl : ""}</span></summary>` +
-                  `<div class="conClis"></div>` +
+                  // duas partes que abrem e fecham: clientes (aberta) e compras (só quem vê preço de compra)
+                  `<details class="conSec" open><summary>Clientes (${consClientesDe(c).length})</summary><div class="conClis"></div></details>` +
+                  (consVerCompras() ? `<details class="conSec conCps" data-cid="${c.id}"><summary>Compras desta lista</summary><div class="conCpsB"></div></details>` : "") +
                   `<div class="bar2">${consVerP() ? '<button data-a="rom">Romaneio (PDF)</button>' : ""}${podeP("reabrir") && podeP("pedidos") ? '<button data-a="reab">Reabrir</button>' : ""}${podeP("apagarConsolidado") ? '<button data-a="del">Apagar</button>' : ""}</div></details>`
                 );
               })
@@ -12205,6 +12315,12 @@
         "toggle",
         (e) => {
           const d = e.target;
+          if (d.matches && d.matches("details.conCps") && d.open) {
+            const c = CONS.find((x) => x.id === +d.dataset.cid),
+              box = d.querySelector(".conCpsB");
+            if (c && box && consVerCompras()) box.innerHTML = consComprasHtml(c);
+            return;
+          }
           if (!d.matches || !d.matches("details.cd") || !d.open) return;
           const box = d.querySelector(".conClis"),
             c = CONS.find((x) => x.id === +d.dataset.id);
@@ -12218,6 +12334,11 @@
       $("conL").onclick = (e) => {
         const b = e.target.closest("button[data-a]");
         if (!b) return;
+        if (b.dataset.a === "cpdf") {
+          const c = CONS.find((x) => x.id === +b.dataset.id);
+          if (c && consVerCompras()) consComprasPdf(c);
+          return;
+        }
         if (b.dataset.a === "pdfc") {
           consPdf(b.dataset.id, b.dataset.i);
           return;
@@ -12800,7 +12921,7 @@
             };
             return (
               (fimNa.length
-                ? `<details class="det" open><summary>Conferidas nesta lista (${fimNa.length})</summary><div class="hd" style="margin:8px 0"><label class="chk"><input type="checkbox" id="pkAll"${ns && ns === fimNa.length ? " checked" : ""}> Marcar todas</label><button data-pdf="fim">PDF das marcadas${ns ? " (" + ns + ")" : ""}</button></div>` +
+                ? `<details class="det" open><summary>Conferidas nesta lista (${fimNa.length})</summary><div class="hd" style="margin:8px 0"><label class="chk"><input type="checkbox" id="pkAll"${ns && ns === fimNa.length ? " checked" : ""}> Marcar todas</label></div><div class="cfPdfs"><button data-pdf="fim">PDF para conferir${ns ? " (" + ns + ")" : ""}</button>${podePCv() ? `<button data-pdf="fimp">PDF com preços${ns ? " (" + ns + ")" : ""}</button>` : ""}</div>` +
                   fimNa.slice(0, LIM.cf).map(linhaCf).join("") +
                   mais("cf", fimNa.length) +
                   "</details>"
@@ -13393,6 +13514,77 @@ Ele continua em "Falta comprar".`)) return;
           "compras-conferidas",
         );
       }
+      // ---------- PDF com preços (compras conferidas e Consolidados) ----------
+      // Compra no formato do PDF: {f, h, its: [{n, u, q, v}]} — v = preço por unidade (null = sem preço; 0 = brinde)
+      function compraComPrecos(c) {
+        const pc = pcLer()[c.id] || {};
+        return {
+          f: c.f,
+          h: c.tc || c.t,
+          its: c.its.map((x) => {
+            const v = pc[pcK(x.p, x.u)];
+            return { n: x.p, u: x.u, q: c.st !== "ag" && x.rec != null ? x.rec : x.q, v: v === undefined ? null : v };
+          }),
+        };
+      }
+      // compras = [{f, h, its}] (já com o preço). Um bloco por fornecedor (compras do mesmo fornecedor
+      // juntas), com o total dele; no fim, o total geral.
+      function pdfComprasPrecos(compras, titulo, nomeLista, arq) {
+        const por = new Map();
+        for (const c of compras) {
+          const k = sem(c.f || "");
+          if (!por.has(k)) por.set(k, { f: c.f, n: 0, its: [] });
+          const g = por.get(k);
+          g.n++;
+          g.its.push(...c.its);
+        }
+        const rows = [];
+        let geral = 0,
+          falta = 0;
+        for (const g of por.values()) {
+          let tot = 0,
+            semP = 0;
+          const linhas = g.its.map((x) => {
+            const sub = x.v === null ? null : Math.round(x.q * x.v * 100) / 100;
+            if (sub === null) semP++;
+            else tot += sub;
+            return {
+              c: [
+                cap(x.n),
+                fmt(x.q) + " " + (AB[x.u] || x.u),
+                x.v === null ? "a definir" : x.v === 0 ? "brinde" : brl(x.v) + " / " + (AB[x.u] || x.u),
+                sub === null ? "-" : brl(sub),
+              ],
+              k: x.v === null ? 2 : 0,
+            };
+          });
+          tot = Math.round(tot * 100) / 100;
+          geral += tot;
+          falta += semP;
+          rows.push({
+            h: cap(g.f || "A informar"),
+            s: pl(g.n, "compra"),
+            r: "Total " + brl(tot) + (semP ? " (parcial)" : ""),
+            rk: semP ? 2 : 1,
+          });
+          rows.push(...linhas);
+        }
+        geral = Math.round(geral * 100) / 100;
+        rows.push({ h: "Total geral", r: brl(geral) + (falta ? " (parcial)" : ""), rk: falta ? 2 : 1 });
+        mkPdf(
+          titulo,
+          `${nomeLista} · ${pl(por.size, "fornecedor", "fornecedores")} · gerado em ${new Date().toLocaleDateString("pt-BR")}`,
+          [
+            { h: "Produto", x: 42 },
+            { h: "Qtd", x: 330, r: 1 },
+            { h: "Preço", x: 455, r: 1 },
+            { h: "Subtotal", x: 553, r: 1, b: 1 },
+          ],
+          rows,
+          arq,
+          { rodape: "Documento sem valor fiscal · gerado por " + ((window.quemEsta && quemEsta()) || "") },
+        );
+      }
       // PDF para conferir: lista das compras que ainda esperam conferência, com espaço para escrever o que chegou
       const pdfPend = () => {
         const pen = COMP.filter((c) => c.st === "ag");
@@ -13440,7 +13632,12 @@ Ele continua em "Falta comprar".`)) return;
         const b = e.target.closest("button[data-pdf]");
         if (!b) return;
         if (b.dataset.pdf === "pen") pdfPend();
-        else pdfConf();
+        else if (b.dataset.pdf === "fimp") {
+          const fim = COMP.filter((c) => c.st !== "ag" && SEL.has(c.id));
+          if (!fim.length) return void toast("Marque em Conferidas as compras que quer no PDF");
+          if (!podePCv()) return;
+          pdfComprasPrecos(fim.map(compraComPrecos), "Compras com preços", nomeVisivel(), "compras-com-precos");
+        } else pdfConf();
       });
       $("cpL").onclick = (e) => {
         const b = e.target.closest("button[data-a]");
