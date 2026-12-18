@@ -7564,8 +7564,36 @@
           return { k, u, f: 1 };
         }
       }
+      // produto combo (casadinho) vendido: na conta por produto vira as partes, como na compra e no estoque.
+      //   1 bj de casadinho = ½ bj de couve-flor + ½ bj de brócolis; o valor se divide na mesma proporção.
+      function finSepararCombos(m) {
+        if (!m || typeof COMBOS === "undefined") return m;
+        let tem = false;
+        const out = {};
+        for (const [k, o] of Object.entries(m)) {
+          const i = k.lastIndexOf("|"),
+            cb = COMBOS[sem(k.slice(0, i)).trim()];
+          // soma na chave (o mesmo produto pode vir vendido sozinho e dentro do combo)
+          const somar = (pk, n, u, f, fv) => {
+            const x = out[pk] || (out[pk] = { n, u, q: 0, v: 0, qs: 0 });
+            x.q = rr(x.q + (o.q || 0) * f);
+            x.v = rr(x.v + (o.v || 0) * fv);
+            x.qs = rr(x.qs + (o.qs || 0) * f);
+          };
+          if (!cb) {
+            somar(k, o.n, o.u, 1, 1);
+            continue;
+          }
+          tem = true;
+          const u = k.slice(i + 1),
+            tf = cb.partes.reduce((t, x) => t + x.f, 0) || 1;
+          for (const pt of cb.partes) somar(sem(pt.p) + "|" + u, pt.p, u, pt.f, pt.f / tf);
+        }
+        return tem ? out : m;
+      }
       function finBaseProds(m) {
         if (!m) return m;
+        m = finSepararCombos(m);
         const out = {};
         for (const [k, o] of Object.entries(m)) {
           const b = finChaveBase(k),
