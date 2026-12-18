@@ -2772,6 +2772,8 @@
       /* botões da lista fechada: texto numa linha só; se não couber, o botão desce */
       details.cd > .bar2 { flex-wrap: wrap; }
       details.cd > .bar2 button { white-space: nowrap; flex: 1 1 auto; }
+      /* Compras desta lista: espaço entre o último fornecedor e o botão do PDF */
+      .conCpsB > .ccPdf { margin-top: 14px; padding-top: 12px; border-top: 0; }
       /* Pedidos da lista atual, por cliente */
       #edCli {
         margin-top: 6px;
@@ -9681,6 +9683,8 @@
             box.innerHTML = consClientesHtml(c);
             box.dataset.ok = "1";
             cd.open = true;
+            const sec = box.closest("details.conSec"); // a parte Clientes começa fechada: reabre onde estava
+            if (sec) sec.open = true;
             const cli = box.querySelectorAll("details.ccD")[+i];
             if (cli) cli.open = true;
           }
@@ -12302,8 +12306,8 @@
                   });
                 return (
                   `<details class="cd" data-id="${c.id}"><summary><b>${esc(c.nome)}</b><span class="mut"> · ${dt} · ${consResumo(c)}${fl ? " · faltou " + fl : ""}</span></summary>` +
-                  // duas partes que abrem e fecham: clientes (aberta) e compras (só quem vê preço de compra)
-                  `<details class="conSec" open><summary>Clientes (${consClientesDe(c).length})</summary><div class="conClis"></div></details>` +
+                  // duas partes que abrem e fecham, as duas começam fechadas: clientes e compras (só quem vê preço de compra)
+                  `<details class="conSec"><summary>Clientes (${consClientesDe(c).length})</summary><div class="conClis"></div></details>` +
                   (consVerCompras() ? `<details class="conSec conCps" data-cid="${c.id}"><summary>Compras desta lista</summary><div class="conCpsB"></div></details>` : "") +
                   `<div class="bar2">${consVerP() ? '<button data-a="rom">Romaneio (PDF)</button>' : ""}${podeP("reabrir") && podeP("pedidos") ? '<button data-a="reab">Reabrir</button>' : ""}${podeP("apagarConsolidado") ? '<button data-a="del">Apagar</button>' : ""}</div></details>`
                 );
