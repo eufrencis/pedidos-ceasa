@@ -2095,6 +2095,27 @@
         color: var(--mut);
         font-size: 13px;
       }
+
+      /* comparação com o período anterior: linha pequena embaixo de cada número */
+      .fnK .fnCmpL { font-size: 11.5px; color: var(--mut); margin-top: 2px; }
+      .fnK .fnCmpL.pos { color: var(--ac); }
+      .fnK .fnCmpL.neg { color: var(--err); }
+      /* gráfico da comparação (semana: barras; mês: linha acumulada) */
+      .fnCmpG { width: 100%; max-width: 560px; height: auto; display: block; }
+      .fnCmpG text { font-size: 11px; fill: var(--mut); }
+      .fnCmpG .eixo { stroke: var(--line); }
+      .fnCmpG .g1 { fill: var(--ac); }
+      .fnCmpG .g0 { fill: var(--mut); opacity: 0.45; }
+      .fnCmpG .l1 { fill: none; stroke: var(--ac); stroke-width: 3; }
+      .fnCmpG .l0 { fill: none; stroke: var(--mut); stroke-width: 2; stroke-dasharray: 5 4; opacity: 0.7; }
+      .fnLeg i.p { background: var(--mut); opacity: 0.45; }
+      /* PC: gráficos lado a lado e as listas em duas colunas (produtos | clientes e fornecedores) */
+      @media (min-width: 1100px) {
+        .fnGs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; }
+        .fnGs > div:empty { display: none; }
+        .fnGs:has(> div:empty) { grid-template-columns: 1fr; }
+        .fnCols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; align-items: start; }
+      }
       /* menu do celular: Financeiro ao lado de Consolidados (antes o último botão ocupava a linha toda) */
       @media (max-width: 900px) {
         .sg button:last-child {
@@ -7847,6 +7868,77 @@
         }
         return { ini: 0, fim: Infinity, rot: "Todo o histórico", grao: "mes" };
       }
+      // ---------- comparação com o período anterior (dia, semana e mês) ----------
+      // Dia: o mesmo dia da semana passada. Semana: a semana passada. Mês: o mês passado.
+      // Período ainda em andamento: compara só até o mesmo ponto (ex.: dezembro até o dia 21 × novembro até o dia 21).
+      function finAnterior(per, limite) {
+        if (!["dia", "semana", "mes"].includes(finModo)) return null;
+        const a = new Date(per.ini);
+        if (finModo === "mes") a.setMonth(a.getMonth() - 1);
+        else a.setDate(a.getDate() - 7);
+        const fimCheio = finModo === "mes" ? per.ini : +a + (per.fim - per.ini),
+          corte = Math.min(per.fim, Math.max(per.ini, new Date(limite).setHours(24, 0, 0, 0))), // até o fim de hoje
+          fim = Math.min(fimCheio, +a + (corte - per.ini));
+        return { ini: +a, fim, fimCheio, rot: finModo === "dia" ? a.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" }).replace(".", "") : finModo === "semana" ? "a semana passada" : MESES[a.getMonth()] };
+      }
+      // linha pequena embaixo do número: "12% a mais que seg 14/12"
+      function finComp(atual, antes, rot, tipo) {
+        if (antes === null || antes === undefined) return "";
+        const ref = finModo === "mes" ? "em " + rot : rot; // "seg, 14/12" · "a semana passada" · "em novembro"
+        const igual = finModo === "semana" ? "Igual à semana passada" : finModo === "mes" ? "Igual a " + rot : "Igual a " + rot;
+        if (tipo === "pct") {
+          if (atual === null || antes === null) return "";
+          const pts = Math.round((atual - antes) * 100);
+          return `<small class="fnCmpL ${pts > 0 ? "pos" : pts < 0 ? "neg" : ""}">${pts === 0 ? igual : `${Math.abs(pts)} ${Math.abs(pts) === 1 ? "ponto" : "pontos"} a ${pts > 0 ? "mais" : "menos"} que ${ref}`}</small>`;
+        }
+        if (!antes) return "";
+        const pc = Math.round(((atual - antes) / Math.abs(antes)) * 100),
+          cor = tipo === "neutro" || Math.abs(pc) < 1 ? "" : pc > 0 ? "pos" : "neg";
+        return `<small class="fnCmpL ${cor}">${Math.abs(pc) < 1 ? igual : `${Math.abs(pc)}% a ${pc > 0 ? "mais" : "menos"} que ${ref}`}</small>`;
+      }
+      // gráfico da comparação: semana = barras por dia (esta × passada); mês = vendido acumulado (este × passado)
+      function finGraficoComp(per, d, ant) {
+        if (!ant || finModo === "dia") return "";
+        const dA = finDados(ant.ini, ant.fimCheio),
+          s1 = finSerie(d, "dia"),
+          s0 = finSerie(dA, "dia");
+        if (!s0.length) return "";
+        const W = 340, H = 150, x0 = 30, y0 = 128, alt = 110;
+        let svg = "";
+        if (finModo === "semana") {
+          const v1 = Array(7).fill(0), v0 = Array(7).fill(0), idx = (t, ini) => Math.min(6, Math.max(0, Math.round((t - ini) / 864e5)));
+          for (const x of s1) v1[idx(x.t, per.ini)] += x.v;
+          for (const x of s0) v0[idx(x.t, ant.ini)] += x.v;
+          const mx = Math.max(1, ...v1, ...v0), bw = 13, passo = (W - x0) / 7;
+          ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"].forEach((n, i) => {
+            const cx = x0 + passo * i + passo / 2, h0 = (v0[i] / mx) * alt, h1 = (v1[i] / mx) * alt;
+            svg += `<rect x="${cx - bw}" y="${y0 - h0}" width="${bw}" height="${h0}" rx="2" class="g0"><title>${n} passada: ${brl(rr(v0[i]))}</title></rect>`;
+            svg += `<rect x="${cx + 1}" y="${y0 - h1}" width="${bw}" height="${h1}" rx="2" class="g1"><title>${n}: ${brl(rr(v1[i]))}</title></rect>`;
+            svg += `<text x="${cx}" y="${y0 + 16}" text-anchor="middle">${n}</text>`;
+          });
+        } else {
+          // acumulado por dia do mês
+          const ac = (s, ini) => {
+            const v = Array(31).fill(null);
+            let t = 0;
+            for (const x of s) v[Math.min(30, new Date(x.t).getDate() - 1)] = t = rr(t + x.v);
+            return v;
+          };
+          const a1 = ac(s1), a0 = ac(s0), mx = Math.max(1, ...a1.filter((x) => x !== null), ...a0.filter((x) => x !== null)), px = (i) => x0 + ((W - x0 - 6) * i) / 30;
+          const linha = (a, cls) => {
+            const pts = a.map((v, i) => (v === null ? null : `${px(i).toFixed(1)},${(y0 - (v / mx) * alt).toFixed(1)}`)).filter(Boolean);
+            return pts.length ? `<polyline points="${pts.join(" ")}" class="${cls}"/>` : "";
+          };
+          svg += linha(a0, "l0") + linha(a1, "l1");
+          [1, 8, 15, 22, 29].forEach((dia) => (svg += `<text x="${px(dia - 1)}" y="${y0 + 16}" text-anchor="middle">${dia}</text>`));
+        }
+        const leg = finModo === "semana" ? ["Esta semana", "Semana passada"] : [cap(MESES[new Date(per.ini).getMonth()]), cap(ant.rot)];
+        return (
+          `<h3 class="sub">${finModo === "semana" ? "Vendido por dia" : "Vendido acumulado no mês"}</h3>` +
+          `<div class="fnLeg"><span><i class="v"></i>${leg[0]}</span><span><i class="p"></i>${leg[1]}</span></div>` +
+          `<svg class="fnCmpG" viewBox="0 0 ${W} ${H}" role="img" aria-label="${leg[0]} comparado com ${leg[1]}"><line x1="${x0}" y1="${y0}" x2="${W}" y2="${y0}" class="eixo"/>${svg}</svg>`
+        );
+      }
       function finMover(n) {
         const d = new Date(finRef);
         if (finModo === "dia") d.setDate(d.getDate() + n);
@@ -8046,7 +8138,11 @@
           d = finDados(per.ini, per.fim),
           resA = rr(ab.tot - ab.ct),
           limite = Math.max(Date.now(), diaT(dataLista())), // a lista aberta pode ser de amanhã
-          atual = per.fim > limite; // período de agora: não tem "próximo"
+          atual = per.fim > limite, // período de agora: não tem "próximo"
+          ant = finAnterior(per, limite),
+          dP = ant ? finDados(ant.ini, ant.fim) : null,
+          temP = dP && (dP.listas.length || dP.compras.length), // o período anterior tem dados?
+          cp = (a, b, tipo) => (temP ? finComp(a, b, ant.rot, tipo) : "");
         let h = "";
         // lista aberta
         h +=
@@ -8068,10 +8164,11 @@
               : `<b>${esc(per.rot)}</b>`) +
             `<button type="button" data-fn="1" aria-label="Próximo período"${atual ? " disabled" : ""}>›</button></div>`;
         h +=
-          `<div class="fnK"><div><span>Vendido</span><b>${brl(d.V)}</b><small>${pl(d.nl + (d.aberta ? 1 : 0), "lista")}</small></div>` +
-          `<div><span>Comprado</span><b>${brl(d.C)}</b><small>${pl(d.nc, "compra")}</small></div>` +
-          `<div><span>Lucro bruto</span><b class="${d.R < 0 ? "neg" : "pos"}">${sinal(d.R)}</b></div>` +
-          `<div><span>Margem</span><b>${pctTxt(d.M)}</b></div></div>`;
+          `<div class="fnK"><div><span>Vendido</span><b>${brl(d.V)}</b><small>${pl(d.nl + (d.aberta ? 1 : 0), "lista")}</small>${cp(d.V, dP && dP.V)}</div>` +
+          `<div><span>Comprado</span><b>${brl(d.C)}</b><small>${pl(d.nc, "compra")}</small>${cp(d.C, dP && dP.C, "neutro")}</div>` +
+          `<div><span>Lucro bruto</span><b class="${d.R < 0 ? "neg" : "pos"}">${sinal(d.R)}</b>${cp(d.R, dP && dP.R)}</div>` +
+          `<div><span>Margem</span><b>${pctTxt(d.M)}</b>${cp(d.M, dP && dP.M, "pct")}</div></div>` +
+          (ant && !temP ? `<p class="mut fnObs">Sem dados ${finModo === "semana" ? "da semana passada" : "de " + ant.rot} para comparar.</p>` : "");
         // o que está sem preço, dizendo qual: compra sem preço abre a janela de Preços daquela compra
         if (d.vsp || d.csp) {
           // uma linha só; o detalhe abre ao tocar em "Ver quais"
@@ -8089,7 +8186,9 @@
           }
           h += `</details>`;
         }
-        h += finGrafico(finSerie(d, per.grao), per.grao);
+        // gráficos (no PC, lado a lado) e, embaixo, as listas em duas colunas
+        h += `<div class="fnGs"><div>${temP ? finGraficoComp(per, d, ant) : ""}</div><div>${finGrafico(finSerie(d, per.grao), per.grao)}</div></div>`;
+        h += `<div class="fnCols"><div class="fnCol">`;
         // produtos
         const comMargem = d.prods.filter((p) => p.lucro !== null),
           bons = [...comMargem].sort((a2, b2) => b2.lucro - a2.lucro).filter((p) => p.lucro > 0).slice(0, 8),
@@ -8134,6 +8233,7 @@
             semCusto
               .map((p) => `<button type="button" class="fnL" data-fp="${esc(p.k)}"><span>${esc(cap(p.n))} <small class="mut">Vendeu ${fmt(p.vq)} ${un(p.u)}</small></span><b>${brl(p.vv)} ›</b></button>`)
               .join("");
+        h += `</div><div class="fnCol">`;
         // clientes
         h += `<h3 class="sub">Clientes que mais compram</h3>`;
         const topC = (d.clientesG || d.clientes).filter((c) => c.v > 0);
@@ -8165,6 +8265,7 @@
                     .join(" · ")}</span></button>`,
               )
               .join("");
+        h += `</div></div>`; // fim das colunas
         // "Contar a partir de": o Financeiro só conta daquele dia em diante (não apaga nada)
         const ds = finDesde();
         h +=
