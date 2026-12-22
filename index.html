@@ -2101,7 +2101,7 @@
       .fnK .fnCmpL.pos { color: var(--ac); }
       .fnK .fnCmpL.neg { color: var(--err); }
       /* gráfico da comparação (semana: barras; mês: linha acumulada) */
-      .fnCmpG { width: 100%; max-width: 560px; height: auto; display: block; }
+      .fnCmpG { width: 100%; max-width: 440px; height: auto; display: block; }
       .fnCmpG text { font-size: 11px; fill: var(--mut); }
       .fnCmpG .eixo { stroke: var(--line); }
       .fnCmpG .g1 { fill: var(--ac); }
@@ -2109,13 +2109,7 @@
       .fnCmpG .l1 { fill: none; stroke: var(--ac); stroke-width: 3; }
       .fnCmpG .l0 { fill: none; stroke: var(--mut); stroke-width: 2; stroke-dasharray: 5 4; opacity: 0.7; }
       .fnLeg i.p { background: var(--mut); opacity: 0.45; }
-      /* PC: gráficos lado a lado e as listas em duas colunas (produtos | clientes e fornecedores) */
-      @media (min-width: 1100px) {
-        .fnGs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; }
-        .fnGs > div:empty { display: none; }
-        .fnGs:has(> div:empty) { grid-template-columns: 1fr; }
-        .fnCols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; align-items: start; }
-      }
+      /* gráficos e listas: uma coluna só, também no PC (as colunas no PC não ficaram boas) */
       /* menu do celular: Financeiro ao lado de Consolidados (antes o último botão ocupava a linha toda) */
       @media (max-width: 900px) {
         .sg button:last-child {
@@ -3256,6 +3250,8 @@
           ligado = false,
           usuario = null; // {nome, perfil, ver, editar, acoes}
         const sujo = new Set();
+        // meses antigos do Financeiro que o servidor não mandou ao abrir (vêm com pegar() quando precisar)
+        let fora = new Set();
 
         function status(t, alerta) {
           const e = document.getElementById("nuvem");
@@ -3278,6 +3274,7 @@
           vers = { ...r.vers };
           base = { ...r.dados };
           rev = r.rev || 0;
+          fora = new Set(r.fora || []);
         }
         function marcar(k) {
           sujo.add(k);
@@ -3596,6 +3593,26 @@
           enviarTudo,
           entregarArquivo,
           buscar,
+          // chaves que existem no servidor mas não vieram ao abrir (meses antigos do Financeiro)
+          get fora() {
+            return fora;
+          },
+          // traz essas chaves; o que chega vira o valor confirmado (não é mudança deste celular)
+          async pegar(chaves) {
+            const ks = [...new Set(chaves)].filter((k) => fora.has(k));
+            if (!ks.length) return 0;
+            const r = await rodar("pegar", token, ks);
+            renovou(r);
+            for (const [k, x] of Object.entries((r && r.itens) || {})) {
+              if (sujo.has(k)) continue; // (não acontece: chave de fora não é gravada antes de chegar)
+              if (x.v === null) delete dados[k];
+              else dados[k] = x.v;
+              base[k] = x.v;
+              vers[k] = x.ver;
+            }
+            for (const k of ks) fora.delete(k);
+            return ks.length;
+          },
           // "Sair de todos os aparelhos": o servidor troca o segredo dos logins
           async sairTodos() {
             return rodar("sairTodosApp", token);
@@ -3809,7 +3826,7 @@
         } catch (e) {
           erros++;
           gErr().classList.add("erro"); // erro de verdade: senha errada, sem conexão
-          gErr().textContent = /Senha|senha|tentativas|CONFIG|inválida/.test(e.message)
+          gErr().textContent = /Senha|senha|tentativas|CONFIG|inválida|cadastr/.test(e.message)
             ? e.message.replace("CONFIG: ", "")
             : "Sem conexão. Confira a internet e tente de novo.";
           gPw().value = "";
@@ -7670,6 +7687,37 @@
           return [];
         }
       };
+      // ---------- meses antigos (o app abre só com os 3 últimos; os outros vêm quando precisar) ----------
+      const finFora = () => (typeof Nuvem !== "undefined" && Nuvem.fora) || new Set();
+      // meses guardados no servidor que ainda não chegaram, entre ini e fim (sem fim = todos)
+      function finForaEntre(ini, fim) {
+        const out = [];
+        for (const k of finFora()) {
+          const m = /-(\d{4})-(\d{2})$/.exec(k);
+          if (!m) continue;
+          const a = +new Date(+m[1], +m[2] - 1, 1),
+            b = +new Date(+m[1], +m[2], 1);
+          if (b > (ini || 0) && a < (fim === undefined ? Infinity : fim)) out.push(k);
+        }
+        return out;
+      }
+      let finTrazendo = null, // busca em andamento (uma por vez)
+        finFalhou = 0; // sem internet: espera 30 s antes de tentar de novo (senão ficaria tentando sem parar)
+      // traz os meses e depois roda "depois" (ex.: redesenhar a tela)
+      function finTrazer(ks, depois) {
+        if (!ks.length || Date.now() - finFalhou < 30000) return false;
+        if (finTrazendo) return true;
+        finTrazendo = Nuvem.pegar(ks)
+          .catch(() => {
+            finFalhou = Date.now();
+            toast("Não deu para buscar os meses anteriores. Confira a internet.");
+          })
+          .finally(() => {
+            finTrazendo = null;
+            if (depois) depois();
+          });
+        return true;
+      }
       function finLer() {
         const out = { listas: {}, compras: {} };
         for (const k of finChaves()) {
@@ -7687,8 +7735,9 @@
         for (const [id, x] of Object.entries(a.listas)) g(x.t).listas[id] = x;
         for (const [id, x] of Object.entries(a.compras)) g(x.t).compras[id] = x;
         let mudou = false;
+        const fora = finFora();
         for (const k of new Set([...finChaves(), ...Object.keys(por)])) {
-          if (k === K.fin) continue;
+          if (k === K.fin || fora.has(k)) continue; // mês que ainda não chegou: nunca grava por cima
           const novo = por[k] ? JSON.stringify(por[k]) : null,
             velho = lget(k);
           if (novo === velho) continue;
@@ -7789,6 +7838,12 @@
       // guarda os resumos novos (e tira os de listas reabertas / compras apagadas)
       function finSincronizar() {
         if (!podeFinEd()) return false;
+        // lista ou compra de um mês que ainda não chegou: traz o mês antes (senão o resumo dele ficaria pela metade)
+        const precisa = new Set([...CONS.map((c) => finKMes(c.dl ? diaT(c.dl) : c.t || c.id)), ...COMP.map((c) => finKMes(c.dl ? diaT(c.dl) : c.t || c.id))].filter((k) => finFora().has(k)));
+        if (precisa.size) {
+          finTrazer([...precisa], finAgendar);
+          return false;
+        }
         const a = finLer();
         const idsL = new Set(CONS.map((c) => String(c.id))),
           minL = CONS.reduce((m, c) => Math.min(m, c.t || c.id), Infinity);
@@ -7817,6 +7872,7 @@
       // apagar um consolidado: o resumo dele sai do Financeiro também (de qualquer data)
       function finTirarLista(id) {
         if (!podeFinEd()) return;
+        if (finTrazer([...finFora()], () => finTirarLista(id))) return; // a lista pode estar num mês antigo
         const a = finLer();
         if (!a.listas[id]) return;
         delete a.listas[id];
@@ -7825,6 +7881,7 @@
       // renomear / juntar fornecedor: os resumos guardados acompanham
       function finTrocarFornecedor(deK, para) {
         if (!podeFinEd()) return;
+        if (finTrazer([...finFora()], () => finTrocarFornecedor(deK, para))) return; // todos os meses mudam o nome
         const a = finLer();
         for (const x of Object.values(a.compras)) if (fornK(x.f) === deK) x.f = para;
         finGravar(a);
@@ -8015,9 +8072,10 @@
         // por produto (mesma unidade): preço médio de venda x preço médio pago
         const P = {};
         const soma = (lado, k, o) => {
-          const p = P[k] || (P[k] = { k, n: o.n, u: o.u, vq: 0, vv: 0, cq: 0, cv: 0 });
+          const p = P[k] || (P[k] = { k, n: o.n, u: o.u, vq: 0, vv: 0, cq: 0, cv: 0, vs: 0, cs: 0 });
           p[lado + "q"] = rr(p[lado + "q"] + o.q);
           p[lado + "v"] = rr(p[lado + "v"] + o.v);
+          p[lado + "s"] = rr(p[lado + "s"] + (o.qs || 0)); // quantidade ainda sem preço (conta para saber a unidade)
         };
         for (const l of listas) for (const [k, o] of Object.entries(l.prod || {})) soma("v", k, o);
         for (const c of compras) for (const [k, o] of Object.entries(c.its || {})) soma("c", k, o);
@@ -8143,6 +8201,8 @@
           dP = ant ? finDados(ant.ini, ant.fim) : null,
           temP = dP && (dP.listas.length || dP.compras.length), // o período anterior tem dados?
           cp = (a, b, tipo) => (temP ? finComp(a, b, ant.rot, tipo) : "");
+        // período (ou o anterior, da comparação) em meses que ainda não chegaram: busca e redesenha
+        const trazendo = finTrazer(finForaEntre(ant ? Math.min(ant.ini, per.ini) : per.ini, per.fim), renderFin);
         let h = "";
         // lista aberta
         h +=
@@ -8150,6 +8210,7 @@
           `<div class="fnK3"><div><span>Vendido</span><b>${brl(ab.tot)}</b>${ab.sp ? `<small>${pl(ab.sp, "item", "itens")} sem preço</small>` : ""}</div>` +
           `<div><span>Comprado</span><b>${brl(ab.ct)}</b><small>${pl(ab.nc, "compra")}${ab.cs ? ` · ${ab.cs} sem preço` : ""}</small></div>` +
           `<div><span>Resultado</span><b class="${resA < 0 ? "neg" : "pos"}">${sinal(resA)}</b></div></div></div>`;
+        if (trazendo) h += `<p class="mut fnObs">Buscando os meses anteriores…</p>`;
         // período
         const modos = { dia: "Dia", semana: "Semana", mes: "Mês", ano: "Ano", tudo: "Tudo" };
         h +=
@@ -8204,11 +8265,12 @@
         const porNome = {};
         for (const p of d.prods) (porNome[nomeDe(p.k)] = porNome[nomeDe(p.k)] || []).push(p);
         const semMedida = Object.values(porNome)
-          .filter((ps) => ps.length > 1 && ps.some((p) => p.vq > 0))
+          .filter((ps) => ps.length > 1 && ps.some((p) => p.vq > 0 || p.vs > 0))
           .map((ps) => ({
             n: ps[0].n,
-            vend: ps.filter((p) => p.vq > 0).map((p) => un(p.u)),
-            comp: ps.filter((p) => p.cq > 0).map((p) => un(p.u)),
+            // a unidade aparece mesmo quando aquela parte ainda está sem preço (ex.: 48 cx sem preço + compras em bj)
+            vend: ps.filter((p) => p.vq > 0 || p.vs > 0).map((p) => un(p.u) + (!p.vq ? " (sem preço)" : "")),
+            comp: ps.filter((p) => p.cq > 0 || p.cs > 0).map((p) => un(p.u) + (!p.cq ? " (sem preço)" : "")),
             us: ps.map((p) => p.u), // unidades de verdade (para abrir Medidas já preenchido)
             vv: ps.reduce((t, p) => t + p.vv, 0),
           }))
@@ -9780,6 +9842,12 @@
       function consComprasPreencher(cd, c) {
         const box = cd && cd.querySelector(".conCpsB");
         if (!box || !c || !consVerCompras()) return;
+        // lista de um mês que ainda não chegou ao celular: busca o mês e preenche depois
+        const t = c.dl ? diaT(c.dl) : c.t || c.id;
+        if (podeFin() && finTrazer(finForaEntre(t - 40 * 864e5, t + 864e5), () => consComprasPreencher(cd, c))) {
+          box.innerHTML = '<p class="mut">Buscando as compras desta lista…</p>';
+          return;
+        }
         const fs = consFornecedores(consCompras(c));
         box.innerHTML = consComprasHtml(c, fs);
         const ab = cd.querySelector('.conAbas button[data-aba="cmp"]');
