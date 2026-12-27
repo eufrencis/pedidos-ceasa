@@ -6272,7 +6272,7 @@
         const L = linhas($("novo").value);
         return confDuvs.filter((d) => {
           const orig = sepLimpo(String(L[d.idx] || "").replace(/\u200e/g, "").replace(/\*/g, "").trim()) || d.linha;
-          return !/^\d/.test(orig) || (typeof iaLinhaCliente === "function" && iaLinhaCliente(orig));
+          return !QTD.test(orig) || (typeof iaLinhaCliente === "function" && iaLinhaCliente(orig));
         });
       }
       // linhas do cliente que ainda não viraram item (ex.: "1 repolho verde" sem unidade): viram pergunta
