@@ -3072,6 +3072,90 @@
       .cfPdfs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 8px; }
       .cfPdfs button:only-child { grid-column: 1 / -1; }
       .cfPdfs button { white-space: nowrap; padding-left: 6px; padding-right: 6px; font-size: min(15px, 3.8vw); }
+      /* Compras registradas: botões Imprimir (ou Enviar PDF) e Editar/Apagar */
+      .cpBt {
+        display: flex;
+        gap: 8px;
+        flex: none;
+      }
+      @media (max-width: 640px) {
+        /* celular: os botões vão para baixo do texto, dividindo a largura */
+        #cpL .sv {
+          flex-wrap: wrap;
+        }
+        #cpL .sv > div:first-child {
+          flex: 1 1 100%;
+        }
+        #cpL .cpBt {
+          flex: 1 1 100%;
+        }
+        #cpL .cpBt button {
+          flex: 1 1 0;
+        }
+      }
+      @media (max-width: 480px) {
+        /* janela Preços com três botões: dois em cima e Cancelar embaixo */
+        #pcDlg .bar2 {
+          flex-wrap: wrap;
+        }
+        #pcDlg .bar2 button {
+          flex: 1 1 40%;
+        }
+      }
+      /* Papel da compra (impressora de cupom): fica fora da tela e só aparece ao imprimir */
+      #papelDoc {
+        position: absolute;
+        left: -9999px;
+        top: 0;
+        background: #fff;
+        color: #000;
+        font: 10.5pt/1.35 Arial, Helvetica, sans-serif;
+        overflow-wrap: anywhere;
+      }
+      #papelDoc hr {
+        border: 0;
+        border-top: 1px dashed #000;
+        margin: 2mm 0;
+      }
+      #papelDoc .pT {
+        text-align: center;
+        font-size: 13pt;
+        font-weight: 700;
+      }
+      #papelDoc .pF {
+        font-size: 13pt;
+        font-weight: 700;
+      }
+      #papelDoc .pI {
+        margin-bottom: 1.2mm;
+        break-inside: avoid;
+      }
+      #papelDoc .pI > div:first-child {
+        font-weight: 700;
+      }
+      #papelDoc .pR {
+        display: flex;
+        justify-content: space-between;
+        gap: 2mm;
+      }
+      #papelDoc .pR span:last-child {
+        white-space: nowrap;
+      }
+      @media print {
+        body.so-papel {
+          margin: 0 !important;
+          padding: 0 !important;
+          min-height: 0 !important;
+        }
+        body.so-papel > *:not(#papelDoc) {
+          display: none !important;
+        }
+        body.so-papel > #papelDoc {
+          display: block !important;
+          position: static;
+          margin: 3mm auto 0;
+        }
+      }
 </style>
   </head>
   <body>
@@ -7122,7 +7206,8 @@
       }
 
       // ---------- janela "Preços da compra" (etapa 4: esperando conferência e conferidas) ----------
-      let pcId = null;
+      let pcId = null,
+        pcDepois = null; // o que fazer depois da janela (imprimir/enviar o papel da compra)
       function dlgPC() {
         let d = $("pcDlg");
         if (d) return d;
@@ -7132,9 +7217,14 @@
           '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3 id="pcT" style="margin:0"></h3><button id="pcPux">Puxar últimos preços</button></div>' +
           '<p class="mut" style="margin:4px 0 8px">Preço de hoje, na unidade em que comprou.</p>' +
           '<div id="pcL"></div><div class="pcTot"><span>Total</span><b id="pcTt"></b></div>' +
-          '<div class="bar2"><button id="pcOk" class="pri">Salvar</button><button id="pcX">Cancelar</button></div>';
+          '<div class="bar2"><button id="pcOk" class="pri">Salvar</button><button id="pcSem" hidden></button><button id="pcX">Cancelar</button></div>';
         document.body.appendChild(d);
         $("pcX").onclick = () => d.close();
+        $("pcSem").onclick = () => {
+          const depois = pcDepois;
+          d.close();
+          if (depois) depois();
+        };
         $("pcPux").onclick = () => {
           const m = pcMem();
           d.querySelectorAll("input.pcv").forEach((i) => {
@@ -7148,9 +7238,11 @@
           const mapa = {};
           d.querySelectorAll("input.pcv").forEach((i) => (mapa[i.dataset.k] = pcNum(i.value)));
           pcGravar(pcId, mapa);
+          const depois = pcDepois;
           d.close();
           render();
-          toast("Preços da compra salvos");
+          if (depois) depois();
+          else toast("Preços da compra salvos");
         };
         return d;
       }
@@ -7164,12 +7256,17 @@
         });
         $("pcTt").textContent = brl(Math.round(t * 100) / 100);
       }
-      function abrirPC(id) {
+      // depois (opcional) = {ok, sem, faz}: textos dos botões "salvar e..." e "... sem preço", e o que fazer em seguida
+      function abrirPC(id, depois) {
         const c = COMP.find((x) => String(x.id) === String(id));
         if (!c || !podePC()) return;
         pcId = c.id;
         const d = dlgPC(),
           o = pcLer()[c.id] || {};
+        pcDepois = depois ? depois.faz : null;
+        $("pcOk").textContent = depois ? depois.ok : "Salvar";
+        $("pcSem").hidden = !depois;
+        $("pcSem").textContent = depois ? depois.sem : "";
         $("pcT").textContent = "Preços · " + cap(c.f);
         $("pcL").innerHTML = c.its
           .map((x) => {
@@ -12964,6 +13061,10 @@
             .map((v) => String(v).padStart(10, "0") + " 00000 n \n")
             .join("") +
           `trailer\n<< /Size ${o.length} /Root 1 0 R >>\nstartxref\n${xr}\n%%EOF`;
+        pdfEntregar(out, fname, title);
+      }
+      // entrega o PDF pronto: no celular abre o Compartilhar; no computador baixa o arquivo
+      function pdfEntregar(out, fname, title) {
         const nome =
             fname + "-" + new Date().toLocaleDateString("sv-SE") + ".pdf",
           blob = new Blob([out], { type: "application/pdf" }),
@@ -13024,6 +13125,190 @@
         );
       }
       $("rsPdf").onclick = gerarPdf;
+
+      // =====================================================================
+      // Papel da compra (vai com o fornecedor; ele traz de volta para receber)
+      //   Computador: abre a janela de impressão, no tamanho da bobina.
+      //   Celular/tablet: gera o mesmo papel em PDF e abre o Compartilhar.
+      //   Só lê a compra: não mexe em estoque, conferência nem Financeiro.
+      // Impressora de 58 mm: trocar PAPEL para {mm: 58, util: 48}.
+      // =====================================================================
+      const PAPEL = { mm: 80, util: 72 }; // largura da bobina e a parte em que a impressora escreve
+      const PAPEL_LINHA = "________"; // sem preço: espaço para escrever à mão
+      const ehCelular = () => !!(window.matchMedia && matchMedia("(pointer: coarse)").matches); // tela de toque
+
+      // botão Imprimir / Enviar PDF: se faltar preço, a janela Preços abre antes
+      function papelCompra(c) {
+        if (!podePCv()) return;
+        const d = papelDados(c);
+        if (!d) return;
+        const cel = ehCelular(),
+          // busca a compra de novo: o preço pode ter sido preenchido na janela
+          faz = () => {
+            const at = papelDados(COMP.find((x) => x.id === c.id) || c);
+            if (at) cel ? papelPdf(at) : papelImprimir(at);
+          };
+        if (d.falta && podePC())
+          abrirPC(c.id, {
+            ok: cel ? "Salvar e enviar" : "Salvar e imprimir",
+            sem: cel ? "Enviar sem preço" : "Imprimir sem preço",
+            faz,
+          });
+        else faz();
+      }
+
+      // o que sai no papel. Conferida: vale o que chegou; esperando: o que foi comprado (igual à janela Preços)
+      function papelDados(c) {
+        let forn = c.f === "A informar" ? "" : c.f || "";
+        if (c.auto) {
+          // compra montada pelo "Comprei": cada item pode ser de um fornecedor
+          const fs = new Map(c.its.map((x) => [sem(x.f || forn), x.f || forn]));
+          if (fs.size > 1) {
+            toast("Tem mais de um fornecedor nesta compra: conclua a conferência para separar");
+            return null;
+          }
+          forn = [...fs.values()][0] || "";
+        }
+        const its = compraComPrecos(c)
+          .its.filter((x) => x.q > 0)
+          .map((x) => ({
+            nome: cap(x.n),
+            conta: `${fmt(x.q)} ${AB[x.u] || x.u} x ${x.v === null ? PAPEL_LINHA : x.v === 0 ? "brinde" : papelNum(x.v)}`,
+            sub: x.v === null ? null : Math.round(x.q * x.v * 100) / 100,
+          }));
+        if (!its.length) {
+          toast("Nenhum item recebido nesta compra");
+          return null;
+        }
+        const falta = its.filter((x) => x.sub === null).length,
+          t = new Date(c.t || c.id);
+        return {
+          forn: cap(forn) || PAPEL_LINHA + PAPEL_LINHA,
+          quando: t.toLocaleDateString("pt-BR") + " às " + t.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+          comprador: cap(c.c || ""),
+          its,
+          falta,
+          total: falta ? PAPEL_LINHA : papelNum(its.reduce((s, x) => s + x.sub, 0)),
+        };
+      }
+      const papelNum = (v) => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+      // ---------- computador: janela de impressão ----------
+      function papelImprimir(d) {
+        const v = $("papelDoc");
+        if (v) v.remove();
+        const e = document.createElement("div");
+        e.id = "papelDoc";
+        e.style.width = PAPEL.util + "mm";
+        e.innerHTML =
+          `<div class="pT">Naturalle Hortifruti</div><hr>` +
+          `<div>Fornecedor</div><div class="pF">${esc(d.forn)}</div>` +
+          `<div>${d.quando}</div>${d.comprador ? `<div>Comprador: ${esc(d.comprador)}</div>` : ""}<hr>` +
+          d.its
+            .map(
+              (x) =>
+                `<div class="pI"><div>${esc(x.nome)}</div><div class="pR"><span>${esc(x.conta)}</span><span>${x.sub === null ? PAPEL_LINHA : papelNum(x.sub)}</span></div></div>`,
+            )
+            .join("") +
+          `<hr><div class="pR pF"><span>Total</span><span>R$ ${d.total}</span></div>`;
+        document.body.appendChild(e);
+        // o tamanho da folha é o do papel: largura da bobina e a altura que o texto ocupou
+        const alt = Math.ceil((e.getBoundingClientRect().height * 25.4) / 96) + 8,
+          st = document.createElement("style");
+        st.textContent = `@page { size: ${PAPEL.mm}mm ${Math.max(alt, PAPEL.mm + 1)}mm; margin: 0; }`;
+        e.appendChild(st); // sai junto com o papel: os outros PDFs do app não mudam de tamanho
+        document.body.classList.add("so-papel");
+        window.addEventListener(
+          "afterprint",
+          () => {
+            document.body.classList.remove("so-papel");
+            e.remove();
+          },
+          { once: true },
+        );
+        window.print();
+      }
+
+      // ---------- celular: o mesmo papel em PDF ----------
+      function papelPdf(d) {
+        const mm = 72 / 25.4,
+          W = PAPEL.mm * mm,
+          M = ((PAPEL.mm - PAPEL.util) / 2) * mm,
+          L = W - 2 * M,
+          cx = document.createElement("canvas").getContext("2d"),
+          larg = (t, z, b) => ((cx.font = `${b ? "bold " : ""}100px Helvetica, Arial, sans-serif`), (cx.measureText(t).width * z) / 100);
+        // quebra o texto que não cabe na largura (palavra enorme quebra no meio)
+        const quebra = (t, z, b) => {
+          const out = [];
+          let l = "";
+          for (let p of String(t).split(/\s+/)) {
+            if (l && larg(l + " " + p, z, b) <= L) {
+              l += " " + p;
+              continue;
+            }
+            if (l) out.push(l);
+            while (larg(p, z, b) > L) {
+              let n = p.length - 1;
+              while (n > 1 && larg(p.slice(0, n), z, b) > L) n--;
+              out.push(p.slice(0, n));
+              p = p.slice(n);
+            }
+            l = p;
+          }
+          if (l) out.push(l);
+          return out;
+        };
+        const cmds = []; // [altura da linha, função que desenha na altura y]
+        const T = (x, y, z, t, b) => `BT /${b ? "F2" : "F1"} ${z} Tf 0 g ${x.toFixed(2)} ${y.toFixed(2)} Td (${pdfS(t)}) Tj ET\n`;
+        const txt = (t, z, b, centro) =>
+          quebra(t, z, b).forEach((l) => cmds.push([z * 1.35, (y) => T(centro ? (W - larg(l, z, b)) / 2 : M, y, z, l, b)]));
+        const par = (a, c, z, b) => cmds.push([z * 1.3, (y) => T(M, y, z, a, b) + T(W - M - larg(c, z, b), y, z, c, b)]);
+        const risco = () =>
+          cmds.push([12, (y) => `0 G 0.7 w [3 2] 0 d ${M.toFixed(2)} ${(y + 4).toFixed(2)} m ${(W - M).toFixed(2)} ${(y + 4).toFixed(2)} l S [] 0 d\n`]);
+        txt("Naturalle Hortifruti", 13, 1, 1);
+        risco();
+        txt("Fornecedor", 9.5);
+        txt(d.forn, 13, 1);
+        txt(d.quando, 9.5);
+        if (d.comprador) txt("Comprador: " + d.comprador, 9.5);
+        risco();
+        for (const x of d.its) {
+          txt(x.nome, 10.5, 1);
+          par(x.conta, x.sub === null ? PAPEL_LINHA : papelNum(x.sub), 10.5);
+          cmds.push([4, () => ""]); // respiro entre um item e outro
+        }
+        risco();
+        par("Total", "R$ " + d.total, 13, 1);
+        const H = Math.max(cmds.reduce((s, c) => s + c[0], 0) + 28, W + 1);
+        let y = H - 14,
+          s = "";
+        for (const [h, f] of cmds) {
+          y -= h;
+          s += f(y + 3);
+        }
+        const o = [
+          "",
+          "<< /Type /Catalog /Pages 2 0 R >>",
+          "<< /Type /Pages /Kids [5 0 R] /Count 1 >>",
+          "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+          "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
+          `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W.toFixed(2)} ${H.toFixed(2)}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>`,
+          `<< /Length ${s.length} >>\nstream\n${s}endstream`,
+        ];
+        let out = "%PDF-1.4\n";
+        const off = [];
+        for (let i = 1; i < o.length; i++) {
+          off.push(out.length);
+          out += `${i} 0 obj\n${o[i]}\nendobj\n`;
+        }
+        const xr = out.length;
+        out +=
+          `xref\n0 ${o.length}\n0000000000 65535 f \n` +
+          off.map((v) => String(v).padStart(10, "0") + " 00000 n \n").join("") +
+          `trailer\n<< /Size ${o.length} /Root 1 0 R >>\nstartxref\n${xr}\n%%EOF`;
+        const arq = sem(d.forn).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+        pdfEntregar(out, "compra" + (arq ? "-" + arq : ""), "Compra " + d.forn);
+      }
 
       // ---------- Compras e conferência ----------
       // COMP = compras feitas: {id,t,c:comprador,f:fornecedor,its:[{p,u,q,rec}],st:'ag'|'ok',por,obs}. rec = quanto chegou (null = ainda não contado)
@@ -13147,8 +13432,15 @@
         if ($("cpD")) setTimeout(cpSemPreco, 0);
         const cpNa = COMP.filter((c) => c.st === "ag" || compraDaLista(c)),
           cpAnt = COMP.filter((c) => !(c.st === "ag" || compraDaLista(c)));
+        // Imprimir (celular: Enviar PDF) para quem vê preço de compra; Editar = esperando conferência; Apagar = já conferida
+        const cpBotoes = (c) => {
+          const b =
+            (podePCv() ? `<button data-a="imp">${ehCelular() ? "Enviar PDF" : "Imprimir"}</button>` : "") +
+            (c.st === "ag" ? '<button data-a="del">Editar</button>' : compraDaLista(c) ? '<button data-a="del">Apagar</button>' : "");
+          return b ? `<div class="cpBt">${b}</div>` : "";
+        };
         const linhaCp = (c) =>
-                  `<div class="sv" data-id="${c.id}"><div><b>${esc(cap(c.f))}</b> <span class="mut">· ${esc(cap(c.c) || "sem comprador")} · ${dtf(c.t)}${c.dl ? " · lista " + diaTxt(c.dl) : ""}</span><div class="mut">${c.its.map((x) => fmt(x.q) + " " + AB[x.u] + " " + esc(x.p)).join(" · ")}</div>${c.st === "ag" ? '<span class="wn">aguardando conferência</span>' : '<span class="ok">conferida</span>'}</div>${c.st === "ag" || compraDaLista(c) ? `<div><button data-a="del">Apagar</button></div>` : ""}</div>`;
+                  `<div class="sv" data-id="${c.id}"><div><b>${esc(cap(c.f))}</b> <span class="mut">· ${esc(cap(c.c) || "sem comprador")} · ${dtf(c.t)}${c.dl ? " · lista " + diaTxt(c.dl) : ""}</span><div class="mut">${c.its.map((x) => fmt(x.q) + " " + AB[x.u] + " " + esc(x.p)).join(" · ")}</div>${c.st === "ag" ? '<span class="wn">aguardando conferência</span>' : '<span class="ok">conferida</span>'}</div>${cpBotoes(c)}</div>`;
         $("cpL").innerHTML =
           (cpNa.length ? cpNa.slice(0, LIM.cp).map(linhaCp).join("") + mais("cp", cpNa.length) : '<p class="mut">Nenhuma compra registrada nesta lista ainda.</p>') +
           antesHtml("cpa", tituloAnterior("compras"), cpAnt.filter(compraDaAnterior), linhaCp);
@@ -13901,7 +14193,8 @@ Ele continua em "Falta comprar".`)) return;
         if (!b) return;
         const c = COMP.find((x) => x.id === +b.closest(".sv").dataset.id);
         if (!c) return;
-        if (b.dataset.a === "cp") {
+        if (b.dataset.a === "imp") papelCompra(c);
+        else if (b.dataset.a === "cp") {
           const t = cpTxt(c);
           navigator.clipboard.writeText(t).then(
             () => toast("Compra copiada"),
@@ -13930,14 +14223,15 @@ Ele continua em "Falta comprar".`)) return;
               : [];
           if (
             !confirm(
-              'Apagar a compra de "' +
+              (c.st === "ok" ? "Apagar" : "Editar") +
+                ' a compra de "' +
                 c.f +
                 '"?\n\n' +
                 (c.st === "ok"
                   ? "Ela sai do Financeiro e os itens dela saem do estoque:\n" +
                     saem.map((x) => cap(x.p) + " −" + fmt(x.q) + " " + (AB[x.u] || x.u)).join("\n") +
-                    "\n\nOs itens voltam para Compra feita, prontos para lançar de novo."
-                  : "Os itens voltam para Compra feita, prontos para corrigir e fechar de novo."),
+                    "\n\nOs itens voltam para Itens da compra, prontos para lançar de novo."
+                  : "Os itens sobem para Itens da compra, com o fornecedor e os preços, para você corrigir.\n\nAté você fechar de novo com o fornecedor, ela sai desta lista e da conferência."),
             )
           )
             return;
@@ -13973,7 +14267,10 @@ Ele continua em "Falta comprar".`)) return;
           renderCpd();
           salvarComp();
           render();
-          if (volt) toast(volt + " item(ns) voltaram para Compra feita, prontos para fechar de novo");
+          if (volt) {
+            toast(volt + (volt > 1 ? " itens voltaram" : " item voltou") + " para Itens da compra");
+            $("cpD").scrollIntoView({ block: "center", behavior: "smooth" }); // leva até onde se corrige
+          }
         }
       };
       const cfCompra = (e) => {
