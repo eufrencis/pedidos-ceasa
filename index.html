@@ -13133,7 +13133,7 @@
       //   Só lê a compra: não mexe em estoque, conferência nem Financeiro.
       // Impressora de 58 mm: trocar PAPEL para {mm: 58, util: 48}.
       // =====================================================================
-      const PAPEL = { mm: 80, util: 72 }; // largura da bobina e a parte em que a impressora escreve
+      const PAPEL = { mm: 80, util: 68 }; // largura da bobina e a parte em que a impressora escreve
       const PAPEL_LINHA = "________"; // sem preço: espaço para escrever à mão
       const ehCelular = () => !!(window.matchMedia && matchMedia("(pointer: coarse)").matches); // tela de toque
 
@@ -13212,11 +13212,12 @@
             .join("") +
           `<hr><div class="pR pF"><span>Total</span><span>R$ ${d.total}</span></div>`;
         document.body.appendChild(e);
-        // o tamanho da folha é o do papel: largura da bobina e a altura que o texto ocupou
-        const alt = Math.ceil((e.getBoundingClientRect().height * 25.4) / 96) + 8,
-          st = document.createElement("style");
-        st.textContent = `@page { size: ${PAPEL.mm}mm ${Math.max(alt, PAPEL.mm + 1)}mm; margin: 0; }`;
-        e.appendChild(st); // sai junto com o papel: os outros PDFs do app não mudam de tamanho
+        // Não fixar o tamanho da folha aqui: se ele não for igual ao cadastrado na impressora, o navegador
+        // centraliza o texto no papel e usa a sobra para imprimir data e rodapé. Só com margem zero, o texto
+        // começa no topo e não sai data nem rodapé; o comprimento é o do papel escolhido na impressora.
+        const st = document.createElement("style");
+        st.textContent = "@page { margin: 0; }";
+        e.appendChild(st); // sai junto com o papel: não muda as outras impressões
         document.body.classList.add("so-papel");
         window.addEventListener(
           "afterprint",
