@@ -3133,6 +3133,18 @@
       #papelDoc .pI > div:first-child {
         font-weight: 700;
       }
+      #papelDoc .pA {
+        text-align: center;
+        font-size: 9pt;
+        break-inside: avoid; /* se a folha acabar, o espaço vai inteiro para a próxima */
+      }
+      #papelDoc .pA::before {
+        content: "";
+        display: block;
+        height: 35mm; /* carimbo (uns 17 mm) + assinatura (uns 15 mm) + folga */
+        border-bottom: 1px solid #000;
+        margin-bottom: 1mm;
+      }
       #papelDoc .pR {
         display: flex;
         justify-content: space-between;
@@ -13210,7 +13222,10 @@
                 `<div class="pI"><div>${esc(x.nome)}</div><div class="pR"><span>${esc(x.conta)}</span><span>${x.sub === null ? PAPEL_LINHA : papelNum(x.sub)}</span></div></div>`,
             )
             .join("") +
-          `<hr><div class="pR pF"><span>Total</span><span>R$ ${d.total}</span></div>`;
+          `<hr><div class="pR pF"><span>Total</span><span>R$ ${d.total}</span></div>` +
+          // espaço para carimbar e assinar. A linha no fim é necessária: a impressora corta depois da última
+          // coisa impressa, então espaço em branco sozinho não sairia. (No PDF do celular não tem: ninguém carimba.)
+          `<div class="pA">Carimbo e assinatura</div>`;
         document.body.appendChild(e);
         // Não fixar o tamanho da folha aqui: se ele não for igual ao cadastrado na impressora, o navegador
         // centraliza o texto no papel e usa a sobra para imprimir data e rodapé. Só com margem zero, o texto
