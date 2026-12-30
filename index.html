@@ -3072,7 +3072,7 @@
       .cfPdfs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 8px; }
       .cfPdfs button:only-child { grid-column: 1 / -1; }
       .cfPdfs button { white-space: nowrap; padding-left: 6px; padding-right: 6px; font-size: min(15px, 3.8vw); }
-      /* Compras registradas: botões Imprimir (ou Enviar PDF) e Editar/Apagar */
+      /* Compras registradas: botões Imprimir cupom (só no computador), PDF e Editar/Apagar */
       .cpBt {
         display: flex;
         gap: 8px;
@@ -3144,6 +3144,14 @@
         height: 35mm; /* carimbo (uns 17 mm) + assinatura (uns 15 mm) + folga */
         border-bottom: 1px solid #000;
         margin-bottom: 1mm;
+      }
+      #papelDoc .pA small {
+        font-size: 7.5pt;
+      }
+      .conCli .ccPdf {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
       }
       #papelDoc .pR {
         display: flex;
@@ -4422,6 +4430,7 @@
       </div>
       <div class="bar2">
         <button id="prSalvar" class="pri" type="button">Salvar</button>
+        <button id="prSem" type="button" hidden></button>
       </div>
     </dialog>
     <dialog id="cadDlg">
@@ -5739,7 +5748,7 @@
             `<div class="cliTot"${st.feito ? ' style="display:none"' : ""}><span>Total a cobrar${st.mexeu ? ' <small class="mut">(pelo entregue)</small>' : ""}${conta.faltam ? ` <small class="semP">(falta ${conta.faltam} preço${conta.faltam > 1 ? "s" : ""})</small>` : ""}</span><b>${brl(conta.total)}</b></div>` +
             `<div class="cliAc">` +
             (modo === "precos"
-              ? (editaPreco ? `<button data-a="prec" class="pri">Preços</button>` : "") + `<button data-a="pdfc">PDF</button>`
+              ? (editaPreco ? `<button data-a="prec" class="pri">Preços</button>` : "") + btCupom('data-a="cupom"') + `<button data-a="pdfc">PDF</button>`
               : (marca
                   ? st.feito
                     ? `<button data-a="desent" title="Desfazer">Desfazer</button>`
@@ -5749,7 +5758,7 @@
                         (nPend > 1 ? `<button data-a="partes">Entregar em partes</button>` : "") +
                         `<button data-a="canc">Não entregue</button>`
                   : "") +
-                (partes ? "" : (editaPreco ? `<button data-a="entg">Local</button>` : "") + `<button data-a="pdfc">PDF</button>`)) +
+                (partes ? "" : (editaPreco ? `<button data-a="entg">Local</button>` : "") + btCupom('data-a="cupom"') + `<button data-a="pdfc">PDF</button>`)) +
             `</div>` +
             (ent2 && !st.feito
               ? `<p class="mut iDica">${partes ? "Marque o que vai agora. O resto fica para depois." : "Toque no nome de um item para entregar só uma parte dele."}</p>`
@@ -5823,6 +5832,7 @@
         else if (a === "canc") marcarNaoEntregue(c);
         else if (a === "desent") desfazerEntregue(c);
         else if (a === "pdfc") pdfCliente(c);
+        else if (a === "cupom") cupomCliente(c);
         else if (a === "prec") abrirPrecos(c, "precos");
         else if (a === "entg") abrirPrecos(c, "entrega");
       };
@@ -5911,9 +5921,15 @@
 
       // ---------- telas do dono: preços (modo "precos") ou entrega (modo "entrega") do cliente ----------
       let prCli = null,
-        prModo = "precos";
-      function abrirPrecos(c, modo) {
+        prModo = "precos",
+        prDepois = null; // o que fazer depois de salvar (imprimir o cupom)
+      // depois (opcional) = {ok, sem, faz}: textos dos botões "salvar e..." e "... sem preço", e o que fazer em seguida
+      function abrirPrecos(c, modo, depois) {
         prCli = c;
+        prDepois = depois ? depois.faz : null;
+        $("prSalvar").textContent = depois ? depois.ok : "Salvar";
+        $("prSem").hidden = !depois;
+        $("prSem").textContent = depois ? depois.sem : "";
         prModo = modo || "precos";
         $("prTit").textContent = prModo === "entrega" ? "Local de entrega" : "Preços";
         $("prEntBox").style.display = prModo === "entrega" ? "" : "none";
@@ -5972,6 +5988,11 @@
         toast(n ? `${n} preço${n > 1 ? "s" : ""} preenchido${n > 1 ? "s" : ""}: confira e salve` : "Nenhum preço anterior para usar");
       };
       $("prFechar").onclick = () => $("prDlg").close();
+      $("prSem").onclick = () => {
+        const depois = prDepois;
+        $("prDlg").close();
+        if (depois) depois();
+      };
       $("prSalvar").onclick = () => {
         const c = prCli;
         if (!c) return;
@@ -6030,9 +6051,11 @@
         pdia[k] = atual;
         pdiaGravar(pdia);
         lset(K.pmem, JSON.stringify(pmem));
+        const depois = prDepois;
         $("prDlg").close();
         render();
-        toast(`Preços de ${c.nome} salvos`);
+        if (depois) depois();
+        else toast(`Preços de ${c.nome} salvos`);
       };
 
       // lista nova (Nova lista, Consolidar, Zerar): preços do dia e entregas começam do zero
@@ -9340,7 +9363,7 @@
                   (nIt > 1 ? `<button type="button" data-pa="partes">Entregar em partes</button>` : "") +
                   `<button type="button" data-pa="canc">Não entregue</button>`
               : "") +
-            (partes ? "" : `<button type="button" data-pa="pdf">PDF</button>`) +
+            (partes ? "" : btCupom('data-pa="cupom"') + `<button type="button" data-pa="pdf">PDF</button>`) +
             `</div>` +
             (mexe ? `<p class="mut iDica">${partes ? "Marque o que vai agora. O resto fica para depois." : "Toque no nome de um item para entregar só uma parte dele."}</p>` : "") +
             `</div>`
@@ -9389,9 +9412,9 @@
         if (a === "ent") pendEntregar(id);
         else if (a === "canc") pendNaoVai(id);
         else if (a === "it") pendItemAbrir(id, b.dataset.k);
-        else if (a === "pdf") {
+        else if (a === "pdf" || a === "cupom") {
           const p = pendLer()[id];
-          if (p) pdfCliente({ nome: p.cli }, pendConta(p), `pendente da lista de ${diaTxt(p.dl)}`);
+          if (p) (a === "pdf" ? pdfCliente : cupomCliente)({ nome: p.cli }, pendConta(p), `pendente da lista de ${diaTxt(p.dl)}`);
         } else if (a === "partes") {
           PEND_PARTES.add(id);
           pendSel(id).clear();
@@ -9857,7 +9880,7 @@
           `<details class="conCli ccD"><summary><span class="ccN"><b>${esc(x.c.nome)}</b>${comLista ? `<span class="mut">${esc(lista)}</span>` : ""}</span>` +
           `<span class="ccT">${n} ${n === 1 ? "item" : "itens"}${tot ? ` · <b>${tot}</b>` : ""}</span></summary>` +
           itens +
-          `<div class="ccPdf"><button data-a="pdfc" data-id="${c.id}" data-i="${i}">PDF de ${esc(x.c.nome)}</button></div>` +
+          `<div class="ccPdf">${btCupom(`data-a="cupom" data-id="${c.id}" data-i="${i}"`)}<button data-a="pdfc" data-id="${c.id}" data-i="${i}" aria-label="PDF de ${esc(x.c.nome)}">PDF</button></div>` +
           `</details>`
         );
       }
@@ -9992,10 +10015,10 @@
           });
         return out.length ? `<div class="conBusca"><div class="conCliT">Pedidos de cliente</div>${out.join("")}</div>` : "";
       }
-      function consPdf(id, i) {
+      function consPdf(id, i, cupom) {
         const c = CONS.find((x) => x.id === +id),
           x = c && consClientesDe(c)[+i];
-        if (x) pdfCliente(x.c, x.conta, "lista de " + consDia(c));
+        if (x) (cupom ? cupomCliente : pdfCliente)(x.c, x.conta, "lista de " + consDia(c));
       }
       // Romaneio de uma lista já fechada: o mesmo PDF da lista aberta, com o que cada cliente levou
       function consRomaneio(c) {
@@ -12705,8 +12728,8 @@
           if (c && consVerCompras()) consComprasPdf(c);
           return;
         }
-        if (b.dataset.a === "pdfc") {
-          consPdf(b.dataset.id, b.dataset.i);
+        if (b.dataset.a === "pdfc" || b.dataset.a === "cupom") {
+          consPdf(b.dataset.id, b.dataset.i, b.dataset.a === "cupom");
           return;
         }
         if (b.dataset.a === "cpr") {
@@ -13139,31 +13162,75 @@
       $("rsPdf").onclick = gerarPdf;
 
       // =====================================================================
-      // Papel da compra (vai com o fornecedor; ele traz de volta para receber)
-      //   Computador: abre a janela de impressão, no tamanho da bobina.
-      //   Celular/tablet: gera o mesmo papel em PDF e abre o Compartilhar.
-      //   Só lê a compra: não mexe em estoque, conferência nem Financeiro.
+      // Cupom (impressora térmica): compra do fornecedor e venda do cliente
+      //   "Imprimir cupom" só aparece no computador (é nele que a impressora fica ligada).
+      //   "PDF" tem em todo lugar: na compra é o próprio cupom em PDF; no cliente é a folha grande (pdfCliente).
+      //   Só lê os dados: não mexe em estoque, entrega, conferência nem Financeiro.
       // Impressora de 58 mm: trocar PAPEL para {mm: 58, util: 48}.
+      // Dados do cupom: {rot, nome, infos: [linhas], its: [{nome, conta, sub}], falta, total, fim, rodape}
       // =====================================================================
       const PAPEL = { mm: 80, util: 68 }; // largura da bobina e a parte em que a impressora escreve
       const PAPEL_LINHA = "________"; // sem preço: espaço para escrever à mão
       const ehCelular = () => !!(window.matchMedia && matchMedia("(pointer: coarse)").matches); // tela de toque
+      // botão "Imprimir cupom" (no celular não existe); attrs = os data-... de cada tela
+      const btCupom = (attrs) => (ehCelular() ? "" : `<button type="button" ${attrs}>Imprimir cupom</button>`);
+      const papelNum = (v) => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const papelQuando = (t) => t.toLocaleDateString("pt-BR") + " às " + t.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
-      // botão Imprimir / Enviar PDF: se faltar preço, a janela Preços abre antes
-      function papelCompra(c) {
+      // ---------- venda do cliente ----------
+      // conta pronta / detalhe: entrega pendente ou lista fechada (igual a pdfCliente)
+      function cupomCliente(c, contaPronta, detalhe) {
+        const dados = () => cupomDados(c, contaPronta || contaCli(c), detalhe),
+          d = dados();
+        if (!d.its.length) {
+          toast("Nenhum item para cobrar deste cliente");
+          return;
+        }
+        if (!d.falta) return papelImprimir(d);
+        // lista de hoje: a janela Preços abre antes. Nas outras (ou sem permissão): pergunta se imprime assim mesmo
+        if (!contaPronta && pode("editar", "precos"))
+          abrirPrecos(c, "precos", { ok: "Salvar e imprimir", sem: "Imprimir sem preço", faz: () => papelImprimir(dados()) });
+        else if (confirm(`Falta preço em ${d.falta} ${d.falta > 1 ? "itens" : "item"} de ${c.nome}.\n\nImprimir com espaço para escrever à mão?`)) papelImprimir(d);
+      }
+      // cobra o que foi entregue (ou vai ser): item que "não vai" fica de fora, como no PDF do cliente
+      function cupomDados(c, conta, detalhe) {
+        const its = conta.linhas
+            .filter((x) => x.qc > 0)
+            .map((x) => ({
+              nome: cap(x.produto),
+              conta: `${fmt(x.qc)} ${AB[x.un] || x.un} x ${x.p === null ? PAPEL_LINHA : papelNum(x.p)}`,
+              sub: x.sub,
+            })),
+          falta = its.filter((x) => x.sub === null).length,
+          agora = papelQuando(new Date());
+        return {
+          rot: "Cliente",
+          nome: cap(c.nome),
+          infos: detalhe ? [detalhe[0].toUpperCase() + detalhe.slice(1), "Impresso em " + agora] : [agora],
+          its,
+          falta,
+          total: falta ? PAPEL_LINHA : papelNum(conta.total),
+          fim: "Assinatura do cliente",
+          rodape: "Documento sem valor fiscal",
+        };
+      }
+
+      // ---------- compra do fornecedor ----------
+      // modo "imp" (cupom) ou "pdf": se faltar preço, a janela Preços abre antes
+      function papelCompra(c, modo) {
         if (!podePCv()) return;
         const d = papelDados(c);
         if (!d) return;
-        const cel = ehCelular(),
+        const pdf = modo === "pdf",
           // busca a compra de novo: o preço pode ter sido preenchido na janela
           faz = () => {
             const at = papelDados(COMP.find((x) => x.id === c.id) || c);
-            if (at) cel ? papelPdf(at) : papelImprimir(at);
+            if (at) pdf ? papelPdf(at) : papelImprimir(at);
           };
         if (d.falta && podePC())
           abrirPC(c.id, {
-            ok: cel ? "Salvar e enviar" : "Salvar e imprimir",
-            sem: cel ? "Enviar sem preço" : "Imprimir sem preço",
+            ok: pdf ? "Salvar e gerar PDF" : "Salvar e imprimir",
+            sem: pdf ? "PDF sem preço" : "Imprimir sem preço",
             faz,
           });
         else faz();
@@ -13195,15 +13262,15 @@
         const falta = its.filter((x) => x.sub === null).length,
           t = new Date(c.t || c.id);
         return {
-          forn: cap(forn) || PAPEL_LINHA + PAPEL_LINHA,
-          quando: t.toLocaleDateString("pt-BR") + " às " + t.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
-          comprador: cap(c.c || ""),
+          rot: "Fornecedor",
+          nome: cap(forn) || PAPEL_LINHA + PAPEL_LINHA,
+          infos: [papelQuando(t), c.c ? "Comprador: " + cap(c.c) : ""].filter(Boolean),
           its,
           falta,
           total: falta ? PAPEL_LINHA : papelNum(its.reduce((s, x) => s + x.sub, 0)),
+          fim: "Carimbo e assinatura",
         };
       }
-      const papelNum = (v) => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
       // ---------- computador: janela de impressão ----------
       function papelImprimir(d) {
@@ -13214,8 +13281,9 @@
         e.style.width = PAPEL.util + "mm";
         e.innerHTML =
           `<div class="pT">Naturalle Hortifruti</div><hr>` +
-          `<div>Fornecedor</div><div class="pF">${esc(d.forn)}</div>` +
-          `<div>${d.quando}</div>${d.comprador ? `<div>Comprador: ${esc(d.comprador)}</div>` : ""}<hr>` +
+          `<div>${d.rot}</div><div class="pF">${esc(d.nome)}</div>` +
+          d.infos.map((x) => `<div>${esc(x)}</div>`).join("") +
+          `<hr>` +
           d.its
             .map(
               (x) =>
@@ -13225,7 +13293,7 @@
           `<hr><div class="pR pF"><span>Total</span><span>R$ ${d.total}</span></div>` +
           // espaço para carimbar e assinar. A linha no fim é necessária: a impressora corta depois da última
           // coisa impressa, então espaço em branco sozinho não sairia. (No PDF do celular não tem: ninguém carimba.)
-          `<div class="pA">Carimbo e assinatura</div>`;
+          `<div class="pA">${d.fim}${d.rodape ? `<br><small>${d.rodape}</small>` : ""}</div>`;
         document.body.appendChild(e);
         // Não fixar o tamanho da folha aqui: se ele não for igual ao cadastrado na impressora, o navegador
         // centraliza o texto no papel e usa a sobra para imprimir data e rodapé. Só com margem zero, o texto
@@ -13245,7 +13313,7 @@
         window.print();
       }
 
-      // ---------- celular: o mesmo papel em PDF ----------
+      // ---------- o cupom em PDF (compra do fornecedor) ----------
       function papelPdf(d) {
         const mm = 72 / 25.4,
           W = PAPEL.mm * mm,
@@ -13283,10 +13351,9 @@
           cmds.push([12, (y) => `0 G 0.7 w [3 2] 0 d ${M.toFixed(2)} ${(y + 4).toFixed(2)} m ${(W - M).toFixed(2)} ${(y + 4).toFixed(2)} l S [] 0 d\n`]);
         txt("Naturalle Hortifruti", 13, 1, 1);
         risco();
-        txt("Fornecedor", 9.5);
-        txt(d.forn, 13, 1);
-        txt(d.quando, 9.5);
-        if (d.comprador) txt("Comprador: " + d.comprador, 9.5);
+        txt(d.rot, 9.5);
+        txt(d.nome, 13, 1);
+        for (const x of d.infos) txt(x, 9.5);
         risco();
         for (const x of d.its) {
           txt(x.nome, 10.5, 1);
@@ -13322,8 +13389,8 @@
           `xref\n0 ${o.length}\n0000000000 65535 f \n` +
           off.map((v) => String(v).padStart(10, "0") + " 00000 n \n").join("") +
           `trailer\n<< /Size ${o.length} /Root 1 0 R >>\nstartxref\n${xr}\n%%EOF`;
-        const arq = sem(d.forn).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-        pdfEntregar(out, "compra" + (arq ? "-" + arq : ""), "Compra " + d.forn);
+        const arq = sem(d.nome).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+        pdfEntregar(out, "compra" + (arq ? "-" + arq : ""), "Compra " + d.nome);
       }
 
       // ---------- Compras e conferência ----------
@@ -13448,10 +13515,10 @@
         if ($("cpD")) setTimeout(cpSemPreco, 0);
         const cpNa = COMP.filter((c) => c.st === "ag" || compraDaLista(c)),
           cpAnt = COMP.filter((c) => !(c.st === "ag" || compraDaLista(c)));
-        // Imprimir (celular: Enviar PDF) para quem vê preço de compra; Editar = esperando conferência; Apagar = já conferida
+        // Imprimir cupom (só no computador) e PDF para quem vê preço de compra; Editar = esperando conferência; Apagar = já conferida
         const cpBotoes = (c) => {
           const b =
-            (podePCv() ? `<button data-a="imp">${ehCelular() ? "Enviar PDF" : "Imprimir"}</button>` : "") +
+            (podePCv() ? btCupom('data-a="imp"') + '<button data-a="pdf">PDF</button>' : "") +
             (c.st === "ag" ? '<button data-a="del">Editar</button>' : compraDaLista(c) ? '<button data-a="del">Apagar</button>' : "");
           return b ? `<div class="cpBt">${b}</div>` : "";
         };
@@ -14209,7 +14276,7 @@ Ele continua em "Falta comprar".`)) return;
         if (!b) return;
         const c = COMP.find((x) => x.id === +b.closest(".sv").dataset.id);
         if (!c) return;
-        if (b.dataset.a === "imp") papelCompra(c);
+        if (b.dataset.a === "imp" || b.dataset.a === "pdf") papelCompra(c, b.dataset.a);
         else if (b.dataset.a === "cp") {
           const t = cpTxt(c);
           navigator.clipboard.writeText(t).then(
